@@ -342,19 +342,19 @@ export const OFFICE_LOCATIONS = [
     city: "Bugesera, Mareba (HQ)",
     address: "Bugesera, Mareba",
     phone: "+250 783 749 019",
-    email: "mareba.office@solvertianovarum.com",
+    email: "info.solertianovarum@gmail.com",
   },
   {
     city: "Mayange, Bugesera",
     address: " Bugesera, Mayange, Nyamata, Rwanda",
     phone: "+250 783 749 019",
-    email: "mayange.office@solvertianovarum.com",
+    email: "info.solertianovarum@gmail.com",
   },
   {
     city: "Kigali, Rwanda",
     address: "KN 2 Avenue, Kigali, Rwanda",
     phone: "+250 783 749 019",
-    email: "kigali.office@solvertianovarum.com",
+    email: "info.solertianovarum@gmail.com",
   },
 ];
 
