@@ -1966,7 +1966,7 @@ function MainApp() {
                 </li>
                 <li className="flex items-start gap-2">
                   <Mail className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                  <span className="break-all">enquiry@solertianovarum.com</span>
+                  <span className="break-all">info.solertianovarum@gmail.com</span>
                 </li>
               </ul>
             </div>
