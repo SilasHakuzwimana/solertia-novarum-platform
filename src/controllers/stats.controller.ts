@@ -2,8 +2,7 @@ import { Request, Response } from "express";
 import {
   getDbPool,
   isDatabaseConnected,
-  inMemoryPartnerships,
-  inMemoryApplications,
+  memory,
 } from "../services/database.service";
 
 export class StatsController {
@@ -24,8 +23,8 @@ export class StatsController {
         partnershipCount = parseInt(partnershipResult.rows[0].count);
         applicationCount = parseInt(applicationResult.rows[0].count);
       } else {
-        partnershipCount = inMemoryPartnerships.length;
-        applicationCount = inMemoryApplications.length;
+        partnershipCount = memory.partnerships.length;
+        applicationCount = memory.applications.length;
       }
 
       res.json({
@@ -73,12 +72,12 @@ export class StatsController {
 
         // Get recent partnerships (last 7 days)
         const recentPartnerships = await db.query(
-          "SELECT * FROM partnerships WHERE created_at > NOW() - INTERVAL '7 days' ORDER BY id ASC LIMIT 10",
+          "SELECT * FROM partnerships WHERE created_at > NOW() - INTERVAL '7 days' ORDER BY created_at DESC LIMIT 10",
         );
 
         // Get recent applications (last 7 days)
         const recentApplications = await db.query(
-          "SELECT * FROM applications WHERE created_at > NOW() - INTERVAL '7 days' ORDER BY id ASC LIMIT 10",
+          "SELECT * FROM applications WHERE created_at > NOW() - INTERVAL '7 days' ORDER BY created_at DESC LIMIT 10",
         );
 
         // Get today's count
@@ -87,6 +86,17 @@ export class StatsController {
         );
         const todayApplications = await db.query(
           "SELECT COUNT(*) FROM applications WHERE DATE(created_at) = CURRENT_DATE",
+        );
+
+        const leadCounts = await db.query(
+          `SELECT COUNT(*)::int AS total,
+                  (COUNT(*) FILTER (WHERE DATE(created_at) = CURRENT_DATE))::int AS today
+           FROM leads`,
+        );
+        const pendingCounts = await db.query(
+          `SELECT (SELECT COUNT(*) FROM partnerships WHERE status = 'pending')::int
+                + (SELECT COUNT(*) FROM applications WHERE status = 'pending')::int
+                + (SELECT COUNT(*) FROM leads WHERE status = 'pending')::int AS pending`,
         );
 
         // Get weekly trend (last 7 days)
@@ -108,7 +118,9 @@ export class StatsController {
         return res.json({
           success: true,
           data: {
+            pending: pendingCounts.rows[0].pending,
             total: {
+              leads: leadCounts.rows[0].total,
               partnerships: parseInt(partnershipCount.rows[0].count),
               applications: parseInt(applicationCount.rows[0].count),
               all:
@@ -116,6 +128,7 @@ export class StatsController {
                 parseInt(applicationCount.rows[0].count),
             },
             today: {
+              leads: leadCounts.rows[0].today,
               partnerships: parseInt(todayPartnerships.rows[0].count),
               applications: parseInt(todayApplications.rows[0].count),
               total:
@@ -140,22 +153,22 @@ export class StatsController {
 
       // In-memory stats
       const today = new Date().toDateString();
-      const todayPartnerships = inMemoryPartnerships.filter(
-        (p) => new Date(p.createdAt).toDateString() === today,
+      const todayPartnerships = memory.partnerships.filter(
+        (p) => new Date(p.created_at).toDateString() === today,
       );
-      const todayApplications = inMemoryApplications.filter(
-        (a) => new Date(a.createdAt).toDateString() === today,
+      const todayApplications = memory.applications.filter(
+        (a) => new Date(a.created_at).toDateString() === today,
       );
 
       // Calculate status distribution for in-memory
       const partnershipStatusMap: Record<string, number> = {};
-      inMemoryPartnerships.forEach((p) => {
+      memory.partnerships.forEach((p) => {
         const status = p.status || "pending";
         partnershipStatusMap[status] = (partnershipStatusMap[status] || 0) + 1;
       });
 
       const applicationStatusMap: Record<string, number> = {};
-      inMemoryApplications.forEach((a) => {
+      memory.applications.forEach((a) => {
         const status = a.status || "pending";
         applicationStatusMap[status] = (applicationStatusMap[status] || 0) + 1;
       });
@@ -166,11 +179,11 @@ export class StatsController {
         const date = new Date();
         date.setDate(date.getDate() - i);
         const dateStr = date.toDateString();
-        const pCount = inMemoryPartnerships.filter(
-          (p) => new Date(p.createdAt).toDateString() === dateStr,
+        const pCount = memory.partnerships.filter(
+          (p) => new Date(p.created_at).toDateString() === dateStr,
         ).length;
-        const aCount = inMemoryApplications.filter(
-          (a) => new Date(a.createdAt).toDateString() === dateStr,
+        const aCount = memory.applications.filter(
+          (a) => new Date(a.created_at).toDateString() === dateStr,
         ).length;
         weeklyData.push({
           date: date.toISOString().split("T")[0],
@@ -182,12 +195,21 @@ export class StatsController {
       res.json({
         success: true,
         data: {
+          pending: [
+            ...memory.partnerships,
+            ...memory.applications,
+            ...memory.leads,
+          ].filter((x) => x.status === "pending").length,
           total: {
-            partnerships: inMemoryPartnerships.length,
-            applications: inMemoryApplications.length,
-            all: inMemoryPartnerships.length + inMemoryApplications.length,
+            leads: memory.leads.length,
+            partnerships: memory.partnerships.length,
+            applications: memory.applications.length,
+            all: memory.partnerships.length + memory.applications.length,
           },
           today: {
+            leads: memory.leads.filter(
+              (l) => new Date(l.created_at).toDateString() === today,
+            ).length,
             partnerships: todayPartnerships.length,
             applications: todayApplications.length,
             total: todayPartnerships.length + todayApplications.length,
@@ -201,8 +223,8 @@ export class StatsController {
             ),
           },
           recent: {
-            partnerships: inMemoryPartnerships.slice(0, 10),
-            applications: inMemoryApplications.slice(0, 10),
+            partnerships: memory.partnerships.slice(-10).reverse(),
+            applications: memory.applications.slice(-10).reverse(),
           },
           weekly: {
             partnerships: weeklyData.map((d) => ({
@@ -269,12 +291,12 @@ export class StatsController {
       start.setHours(0, 0, 0, 0);
       end.setHours(23, 59, 59, 999);
 
-      const filteredPartnerships = inMemoryPartnerships.filter((p) => {
-        const date = new Date(p.createdAt);
+      const filteredPartnerships = memory.partnerships.filter((p) => {
+        const date = new Date(p.created_at);
         return date >= start && date <= end;
       });
-      const filteredApplications = inMemoryApplications.filter((a) => {
-        const date = new Date(a.createdAt);
+      const filteredApplications = memory.applications.filter((a) => {
+        const date = new Date(a.created_at);
         return date >= start && date <= end;
       });
 
@@ -315,9 +337,9 @@ export class StatsController {
           }
         });
       } else {
-        inMemoryPartnerships.forEach((p) => {
-          if (p.selectedServices) {
-            p.selectedServices.forEach((service: string) => {
+        memory.partnerships.forEach((p) => {
+          if (p.selected_services) {
+            p.selected_services.forEach((service: string) => {
               serviceCounts[service] = (serviceCounts[service] || 0) + 1;
             });
           }
@@ -357,8 +379,8 @@ export class StatsController {
           trackCounts[track] = (trackCounts[track] || 0) + 1;
         });
       } else {
-        inMemoryApplications.forEach((a) => {
-          const track = a.trackId;
+        memory.applications.forEach((a) => {
+          const track = a.track_id;
           trackCounts[track] = (trackCounts[track] || 0) + 1;
         });
       }
@@ -405,8 +427,8 @@ export class StatsController {
           educationCounts[level] = (educationCounts[level] || 0) + 1;
         });
       } else {
-        inMemoryApplications.forEach((a) => {
-          const level = a.educationLevel || "Not specified";
+        memory.applications.forEach((a) => {
+          const level = a.education_level || "Not specified";
           educationCounts[level] = (educationCounts[level] || 0) + 1;
         });
       }

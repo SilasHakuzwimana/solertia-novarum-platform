@@ -1,18 +1,14 @@
 import { Router } from "express";
-import { ApplicationController } from "../controllers/application.controller";
+import { applications } from "../controllers/submission.controller";
 import { requireAdmin } from "../middleware/auth.middleware";
+import { submissionLimiter } from "../middleware/rate-limit";
 
 const router = Router();
 
-// Public routes
-router.get("/", ApplicationController.getAll);
-router.get("/:id", ApplicationController.getOne);
-router.post("/", ApplicationController.create);
-router.delete("/:id", ApplicationController.delete);
+router.post("/", submissionLimiter, applications.create);
 
-// Admin routes
-router.get("/admin/all", requireAdmin, ApplicationController.adminGetAll);
-router.put("/admin/:id", requireAdmin, ApplicationController.adminUpdate);
-router.delete("/admin/:id", requireAdmin, ApplicationController.adminDelete);
+router.get("/admin/all", requireAdmin, applications.list);
+router.put("/admin/:id", requireAdmin, applications.update);
+router.delete("/admin/:id", requireAdmin, applications.remove);
 
 export default router;

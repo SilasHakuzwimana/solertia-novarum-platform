@@ -4,14 +4,15 @@ import { requireAdmin } from "../middleware/auth.middleware";
 
 const router = Router();
 
-// Public stats routes
+// Business figures and personal data: admins only
+router.use(requireAdmin);
+
 router.get("/", StatsController.getStats);
 router.get("/top-services", StatsController.getTopServices);
 router.get("/track-distribution", StatsController.getTrackDistribution);
 router.get("/education-distribution", StatsController.getEducationDistribution);
 router.get("/date-range", StatsController.getStatsByDateRange);
 
-// Admin stats routes (require authentication)
-router.get("/admin", requireAdmin, StatsController.adminGetStats);
+router.get("/admin", StatsController.adminGetStats);
 
 export default router;

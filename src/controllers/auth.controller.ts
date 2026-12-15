@@ -1,535 +1,179 @@
-import { Request, Response } from "express";
+import crypto from "crypto";
+import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
-import {
-  getDbPool,
-  isDatabaseConnected,
-  inMemoryAdminUsers,
-  inMemoryOTPs,
-} from "../services/database.service";
+import { z } from "zod";
 import OTPService from "../services/otp.service";
-import EmailService from "../services/email.service";
+import {
+  TicketStore,
+  adminExists,
+  createAdmin,
+  createSession,
+  deleteSession,
+  findAdmin,
+  getSession,
+  markVerified,
+} from "../services/admin.store";
+import { clearSessionCookie, sessionToken, setSessionCookie } from "../middleware/auth.middleware";
+import { describeErrors, email as emailRule } from "../services/validation";
+import { MESSAGES } from "../site/checks";
 
-// Admin sessions
-const adminSessions: Map<
-  string,
-  { userId: number; username: string; email: string; expires: Date }
-> = new Map();
+const LOGIN_SECONDS = 600;
+const loginTickets = new TicketStore("login", LOGIN_SECONDS * 1000);
+// Compared against when the account does not exist, so timing does not reveal it.
+const DUMMY_HASH = bcrypt.hashSync("no-such-account", 12);
 
-export class AuthController {
-  // Register new admin user
-  static async register(req: Request, res: Response) {
-    try {
-      const { username, full_name, email, password, confirmPassword } =
-        req.body;
-      const finalUsername = username || full_name;
+/** The address in the request, or nothing when it is not a valid one. */
+export const emailOf = (req: Request) => emailRule.safeParse(req.body?.email).data ?? "";
+export const fail = (res: Response, status: number, error: string, extra = {}) =>
+  void res.status(status).json({ success: false, error, ...extra });
 
-      // Validate input
-      if (!username || !email || !password || !confirmPassword) {
-        return res.status(400).json({
-          success: false,
-          error: "All fields are required",
-        });
-      }
+export const passwordRule = z
+  .string({ error: "Password is required" })
+  .min(8, "Password must be at least 8 characters long")
+  .max(72, "Password must be at most 72 characters long")
+  .regex(/[a-z]/, "Password must contain a lowercase letter")
+  .regex(/[A-Z]/, "Password must contain an uppercase letter")
+  .regex(/[0-9]/, "Password must contain a number");
 
-      if (password !== confirmPassword) {
-        return res.status(400).json({
-          success: false,
-          error: "Passwords do not match",
-        });
-      }
+const registerSchema = z
+  .object({
+    username: z.string({ error: "Name is required" }).trim().min(2, "Name is required").max(100),
+    email: emailRule,
+    password: passwordRule,
+    confirmPassword: z.string(),
+  })
+  .refine((v) => v.password === v.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
 
-      if (password.length < 8) {
-        return res.status(400).json({
-          success: false,
-          error: "Password must be at least 8 characters long",
-        });
-      }
+function inviteAccepted(code: unknown) {
+  const expected = process.env.ADMIN_INVITE_CODE;
+  if (!expected || typeof code !== "string") return false;
+  const digest = (v: string) => crypto.createHash("sha256").update(v).digest();
+  return crypto.timingSafeEqual(digest(code), digest(expected));
+}
 
-      // Check if user already exists
-      let userExists = false;
+export const AuthController = {
+  /** Creates an admin, so it needs the invite code set on the server. */
+  async register(req: Request, res: Response) {
+    if (!inviteAccepted(req.body?.inviteCode))
+      return fail(res, 403, "A valid invite code is required to create an admin account.");
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success)
+      return void res.status(400).json({ success: false, ...describeErrors(parsed.error) });
+    const { username, email, password } = parsed.data;
+    if (await adminExists(email, username))
+      return fail(res, 409, "An account with this email or name already exists");
 
-      if (isDatabaseConnected()) {
-        const db = getDbPool();
-        const result = await db.query(
-          "SELECT * FROM admin_users WHERE email = $1 OR username = $2",
-          [email, finalUsername],
-        );
-        userExists = result.rows.length > 0;
-      } else {
-        userExists = inMemoryAdminUsers.some(
-          (u) => u.email === email || u.username === username,
-        );
-      }
+    const user = await createAdmin(username, email, await bcrypt.hash(password, 12));
+    const otpSent = await OTPService.send(email, username, "verification");
+    res.status(201).json({
+      success: true,
+      message: "Account created. Enter the code we sent to your email.",
+      data: { id: user.id, username, email, requiresVerification: true },
+      otpSent,
+    });
+  },
 
-      if (userExists) {
-        return res.status(400).json({
-          success: false,
-          error: "User with this email or username already exists",
-        });
-      }
+  async verifyEmail(req: Request, res: Response) {
+    const email = emailOf(req);
+    if (!email) return fail(res, 400, MESSAGES.email);
+    const user = await findAdmin(email);
+    const check = await OTPService.verify(email, req.body?.otp, "verification");
+    if (!user || !check.valid) return fail(res, 401, "That code is wrong or has expired.");
+    await markVerified(user);
+    res.json({ success: true, message: "Email verified. You can now sign in." });
+  },
 
-      // Hash password
-      const saltRounds = 10;
-      const passwordHash = await bcrypt.hash(password, saltRounds);
+  async resendVerificationOTP(req: Request, res: Response) {
+    const email = emailOf(req);
+    if (!email) return fail(res, 400, MESSAGES.email);
+    const user = await findAdmin(email);
+    if (user && !user.is_verified)
+      await OTPService.send(user.email, user.username, "verification");
+    res.json({
+      success: true,
+      message: "If this account is waiting for verification, a new code is on its way.",
+    });
+  },
 
-      let newUser = null;
+  /** Step 1: password. Step 2 needs the ticket returned here. */
+  async login(req: Request, res: Response) {
+    const email = emailOf(req);
+    const password = req.body?.password;
+    if (!email) return fail(res, 400, MESSAGES.email);
+    if (typeof password !== "string" || !password) return fail(res, 400, "Enter your password.");
 
-      if (isDatabaseConnected()) {
-        const db = getDbPool();
-        const result = await db.query(
-          `INSERT INTO admin_users (username, email, password_hash, is_verified, is_active)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, username, email, is_verified, created_at`,
-          [finalUsername, email, passwordHash, false, true],
-        );
-        newUser = result.rows[0];
-      } else {
-        // In-memory fallback
-        const user = {
-          id: inMemoryAdminUsers.length + 1,
-          finalUsername,
-          email,
-          password: password, // Store plain text in development
-          is_verified: false,
-          is_active: true,
-          created_at: new Date().toISOString(),
-        };
-        const otp = OTPService.generateOTP();
-        inMemoryOTPs.set(email, {
-          otp,
-          expires: new Date(Date.now() + 10 * 60 * 1000),
-        }); // 10 minutes
-        inMemoryAdminUsers.push(user);
-        newUser = user;
-      }
-
-      // Send welcome email
-      await EmailService.sendWelcomeEmail(email, finalUsername);
-
-      // Send OTP for verification
-      const otpResult = await OTPService.sendVerificationOTP(
+    const user = await findAdmin(email);
+    const ok = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
+    if (!user || !ok) return fail(res, 401, "Wrong email or password");
+    if (!user.is_verified)
+      return fail(res, 403, "Please verify your email first.", {
+        requiresVerification: true,
         email,
-        finalUsername,
-      );
-
-      return res.status(201).json({
-        success: true,
-        message:
-          "Registration successful! Please verify your email with the OTP sent.",
-        data: {
-          id: newUser.id,
-          username: newUser.username,
-          email: newUser.email,
-          requiresVerification: true,
-        },
-        otpSent: otpResult.success,
       });
-    } catch (error) {
-      console.error("Registration error:", error);
-      return res.status(500).json({
-        success: false,
-        error: "Registration failed",
-      });
-    }
-  }
+    if (!(await OTPService.send(email, user.username, "login")))
+      return fail(res, 502, "We could not send your sign-in code. Please try again.");
 
-  // Verify email with OTP
-  static async verifyEmail(req: Request, res: Response) {
-    try {
-      const { email, otp } = req.body;
+    res.json({
+      success: true,
+      message: "Code sent to your email",
+      requiresOTP: true,
+      loginToken: await loginTickets.issue(email),
+      email,
+      expiresIn: LOGIN_SECONDS,
+    });
+  },
 
-      if (!email || !otp) {
-        return res.status(400).json({
-          success: false,
-          error: "Email and OTP are required",
-        });
-      }
+  async verifyOTP(req: Request, res: Response) {
+    const email = emailOf(req);
+    const { otp, loginToken } = req.body ?? {};
+    if (!(await loginTickets.check(loginToken, email)))
+      return fail(res, 401, "This sign-in has expired. Please enter your password again.");
+    const check = await OTPService.verify(email, otp, "login");
+    if (!check.valid) return fail(res, 401, check.message);
+    const user = await findAdmin(email);
+    if (!user) return fail(res, 401, "Account not found");
 
-      // Verify OTP
-      const verification = await OTPService.verifyOTP(email, otp);
+    await loginTickets.revoke(loginToken);
+    const { token, expires } = await createSession(user, req.ip, req.get("user-agent"));
+    setSessionCookie(req, res, token, expires);
+    res.json({
+      success: true,
+      user: { id: user.id, username: user.username, email: user.email, role: "admin" },
+      message: "Signed in",
+      expires: expires.toISOString(),
+    });
+  },
 
-      if (!verification.valid) {
-        return res.status(401).json({
-          success: false,
-          error: verification.message,
-        });
-      }
+  async resendOTP(req: Request, res: Response) {
+    const email = emailOf(req);
+    const ticket = await loginTickets.check(req.body?.loginToken, email);
+    const user = ticket && (await findAdmin(email));
+    if (!user) return fail(res, 401, "This sign-in has expired. Please enter your password again.");
+    if (!(await OTPService.send(email, user.username, "login")))
+      return fail(res, 502, "We could not send your sign-in code. Please try again.");
+    await loginTickets.revoke(req.body.loginToken);
+    res.json({
+      success: true,
+      message: "New code sent to your email",
+      loginToken: await loginTickets.issue(email),
+      expiresIn: LOGIN_SECONDS,
+    });
+  },
 
-      // Update user verification status
-      if (isDatabaseConnected()) {
-        const db = getDbPool();
-        await db.query(
-          "UPDATE admin_users SET is_verified = true WHERE email = $1",
-          [email],
-        );
-      } else {
-        const user = inMemoryAdminUsers.find((u) => u.email === email);
-        if (user) {
-          user.is_verified = true;
-        }
-      }
+  async logout(req: Request, res: Response) {
+    const token = sessionToken(req);
+    if (token) await deleteSession(token);
+    clearSessionCookie(req, res);
+    res.json({ success: true, message: "Signed out" });
+  },
 
-      return res.json({
-        success: true,
-        message: "Email verified successfully! You can now login.",
-      });
-    } catch (error) {
-      console.error("Email verification error:", error);
-      return res.status(500).json({
-        success: false,
-        error: "Email verification failed",
-      });
-    }
-  }
-
-  // Resend verification OTP
-  static async resendVerificationOTP(req: Request, res: Response) {
-    try {
-      const { email } = req.body;
-
-      if (!email) {
-        return res.status(400).json({
-          success: false,
-          error: "Email is required",
-        });
-      }
-
-      // Get user data
-      let user = null;
-
-      if (isDatabaseConnected()) {
-        const db = getDbPool();
-        const result = await db.query(
-          "SELECT username FROM admin_users WHERE email = $1 AND is_verified = false",
-          [email],
-        );
-        if (result.rows.length > 0) {
-          user = result.rows[0];
-        }
-      } else {
-        user = inMemoryAdminUsers.find(
-          (u) => u.email === email && !u.is_verified,
-        );
-      }
-
-      if (!user) {
-        return res.status(404).json({
-          success: false,
-          error: "User not found or already verified",
-        });
-      }
-
-      // Send new OTP
-      const otpResult = await OTPService.sendVerificationOTP(
-        email,
-        user.username,
-      );
-
-      if (!otpResult.success) {
-        return res.status(500).json({
-          success: false,
-          error: otpResult.message,
-        });
-      }
-
-      return res.json({
-        success: true,
-        message: "New verification OTP sent to your email",
-      });
-    } catch (error) {
-      console.error("Resend OTP error:", error);
-      return res.status(500).json({
-        success: false,
-        error: "Failed to resend OTP",
-      });
-    }
-  }
-
-  // Admin Login with Email & Password + OTP
-  static async login(req: Request, res: Response) {
-    try {
-      const { email, password } = req.body;
-
-      if (!email || !password) {
-        return res.status(400).json({
-          success: false,
-          error: "Email and password are required",
-        });
-      }
-
-      // Find user
-      let user = null;
-      let userFound = false;
-
-      if (isDatabaseConnected()) {
-        const db = getDbPool();
-        const result = await db.query(
-          "SELECT * FROM admin_users WHERE email = $1 AND is_active = true",
-          [email],
-        );
-
-        if (result.rows.length > 0) {
-          user = result.rows[0];
-          userFound = true;
-
-          // Verify password
-          const validPassword = await bcrypt.compare(
-            password,
-            user.password_hash,
-          );
-          if (!validPassword) {
-            return res.status(401).json({
-              success: false,
-              error: "Invalid credentials",
-            });
-          }
-        }
-      } else {
-        // Development fallback
-        user = inMemoryAdminUsers.find((u) => u.email === email);
-        if (user) {
-          userFound = true;
-          if (password !== user.password) {
-            return res.status(401).json({
-              success: false,
-              error: "Invalid credentials",
-            });
-          }
-        }
-      }
-
-      if (!userFound) {
-        return res.status(401).json({
-          success: false,
-          error: "Invalid email or password",
-        });
-      }
-
-      // Check if user is verified
-      if (!user.is_verified) {
-        return res.status(403).json({
-          success: false,
-          error: "Account not verified. Please verify your email first.",
-          requiresVerification: true,
-          email: email,
-        });
-      }
-
-      // Generate and send OTP for login
-      const otpResult = await OTPService.sendLoginOTP(email, user.username);
-
-      if (!otpResult.success) {
-        return res.status(500).json({
-          success: false,
-          error: "Failed to send OTP. Please try again.",
-        });
-      }
-
-      // Generate login token (valid for 10 minutes)
-      const loginToken = Buffer.from(`${email}-${Date.now()}`).toString(
-        "base64",
-      );
-
-      return res.json({
-        success: true,
-        message: "OTP sent to your email",
-        requiresOTP: true,
-        loginToken,
-        email: email,
-        userId: user.id,
-        expiresIn: 600, // 10 minutes in seconds
-      });
-    } catch (error) {
-      console.error("Login error:", error);
-      return res.status(500).json({
-        success: false,
-        error: "Login failed",
-      });
-    }
-  }
-
-  // Verify OTP for login
-  static async verifyOTP(req: Request, res: Response) {
-    try {
-      const { email, otp, loginToken } = req.body;
-
-      if (!email || !otp || !loginToken) {
-        return res.status(400).json({
-          success: false,
-          error: "Email, OTP, and login token are required",
-        });
-      }
-
-      // Verify OTP
-      const verification = await OTPService.verifyOTP(email, otp);
-
-      if (!verification.valid) {
-        return res.status(401).json({
-          success: false,
-          error: verification.message,
-        });
-      }
-
-      // Get user data
-      let userData = null;
-
-      if (isDatabaseConnected()) {
-        const db = getDbPool();
-        const result = await db.query(
-          "SELECT id, username, email, is_verified FROM admin_users WHERE email = $1",
-          [email],
-        );
-        if (result.rows.length > 0) {
-          userData = result.rows[0];
-          // Update last login
-          await db.query(
-            "UPDATE admin_users SET last_login = NOW() WHERE id = $1",
-            [userData.id],
-          );
-        }
-      } else {
-        userData = inMemoryAdminUsers.find((u) => u.email === email);
-      }
-
-      if (!userData) {
-        return res.status(404).json({
-          success: false,
-          error: "User not found",
-        });
-      }
-
-      // Generate session token
-      const sessionToken = Buffer.from(
-        `${userData.id}-${email}-${Date.now()}`,
-      ).toString("base64");
-      const expires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
-
-      // Store session
-      adminSessions.set(sessionToken, {
-        userId: userData.id,
-        username: userData.username,
-        email: userData.email,
-        expires,
-      });
-
-      return res.json({
-        success: true,
-        token: sessionToken,
-        user: {
-          id: userData.id,
-          username: userData.username,
-          email: userData.email,
-          role: "admin",
-        },
-        message: "Login successful",
-        expires: expires.toISOString(),
-      });
-    } catch (error) {
-      console.error("OTP verification error:", error);
-      return res.status(500).json({
-        success: false,
-        error: "OTP verification failed",
-      });
-    }
-  }
-
-  // Resend login OTP
-  static async resendOTP(req: Request, res: Response) {
-    try {
-      const { email } = req.body;
-
-      if (!email) {
-        return res.status(400).json({
-          success: false,
-          error: "Email is required",
-        });
-      }
-
-      // Get user data
-      let username = "";
-
-      if (isDatabaseConnected()) {
-        const db = getDbPool();
-        const result = await db.query(
-          "SELECT username FROM admin_users WHERE email = $1 AND is_active = true",
-          [email],
-        );
-        if (result.rows.length > 0) {
-          username = result.rows[0].username;
-        }
-      } else {
-        const user = inMemoryAdminUsers.find(
-          (u) => u.email === email && u.is_active,
-        );
-        if (user) {
-          username = user.username;
-        }
-      }
-
-      if (!username) {
-        return res.status(404).json({
-          success: false,
-          error: "User not found",
-        });
-      }
-
-      // Send new OTP
-      const otpResult = await OTPService.sendLoginOTP(email, username);
-
-      if (!otpResult.success) {
-        return res.status(500).json({
-          success: false,
-          error: otpResult.message,
-        });
-      }
-
-      // Generate new login token
-      const loginToken = Buffer.from(`${email}-${Date.now()}`).toString(
-        "base64",
-      );
-
-      return res.json({
-        success: true,
-        message: "New OTP sent to your email",
-        loginToken,
-        expiresIn: 600,
-      });
-    } catch (error) {
-      console.error("Resend OTP error:", error);
-      return res.status(500).json({
-        success: false,
-        error: "Failed to resend OTP",
-      });
-    }
-  }
-
-  // Admin Logout
-  static logout(req: Request, res: Response) {
-    const token = req.headers.authorization?.split(" ")[1];
-    if (token) {
-      adminSessions.delete(token);
-    }
-    res.json({ success: true, message: "Logged out successfully" });
-  }
-
-  // Check Session
-  static checkSession(req: Request, res: Response) {
-    const token = req.headers.authorization?.split(" ")[1];
-
-    if (!token) {
-      return res.status(401).json({ error: "No session found" });
-    }
-
-    const session = adminSessions.get(token);
-    if (!session) {
-      return res.status(401).json({ error: "Invalid session" });
-    }
-
-    if (new Date() > session.expires) {
-      adminSessions.delete(token);
-      return res.status(401).json({ error: "Session expired" });
-    }
-
+  async checkSession(req: Request, res: Response) {
+    const token = sessionToken(req);
+    const session = token ? await getSession(token) : null;
+    if (!session) return fail(res, 401, "No active session");
     res.json({
       success: true,
       user: {
@@ -540,12 +184,7 @@ export class AuthController {
       },
       expires: session.expires,
     });
-  }
-
-  // Get session store (for middleware)
-  static getSessionStore() {
-    return adminSessions;
-  }
-}
+  },
+};
 
 export default AuthController;

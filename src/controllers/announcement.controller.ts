@@ -4,10 +4,16 @@ import {
   inMemoryAnnouncements,
   isDatabaseConnected,
 } from "../services/database.service";
+import { sanitize } from "../site/checks";
+import { isLanguage } from "../site/i18n";
+
+const MAX_LENGTH = 1000;
 
 export interface Announcement {
   id: number;
   text: string;
+  /** The same text in other languages, by language code. English is in "text". */
+  translations: Record<string, string>;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -20,7 +26,7 @@ export class AnnouncementController {
       if (isDatabaseConnected()) {
         const db = getDbPool();
         const result = await db.query(
-          `SELECT id, text, is_active, created_at, updated_at 
+          `SELECT id, text, translations, is_active, created_at, updated_at 
            FROM announcements 
            WHERE is_active = true 
            ORDER BY created_at DESC 
@@ -64,7 +70,7 @@ export class AnnouncementController {
       if (isDatabaseConnected()) {
         const db = getDbPool();
         const result = await db.query(
-          `SELECT id, text, is_active, created_at, updated_at 
+          `SELECT id, text, translations, is_active, created_at, updated_at 
            FROM announcements 
            ORDER BY created_at DESC`,
         );
@@ -96,7 +102,7 @@ export class AnnouncementController {
       const { text } = req.body;
 
       // Validate input
-      if (!text || text.trim().length === 0) {
+      if (typeof text !== "string" || text.trim().length === 0) {
         res.status(400).json({
           success: false,
           error: "Announcement text is required",
@@ -104,10 +110,15 @@ export class AnnouncementController {
         return;
       }
 
-      if (text.length > 500) {
+      const translations: Record<string, string> = {};
+      for (const [lang, value] of Object.entries(req.body.translations ?? {}))
+        if (isLanguage(lang) && lang !== "en" && typeof value === "string" && value.trim())
+          translations[lang] = sanitize(value);
+
+      if ([text, ...Object.values(translations)].some((v) => v.length > MAX_LENGTH)) {
         res.status(400).json({
           success: false,
-          error: "Announcement text cannot exceed 500 characters",
+          error: `Announcement text cannot exceed ${MAX_LENGTH} characters`,
         });
         return;
       }
@@ -126,10 +137,10 @@ export class AnnouncementController {
 
           // Create new announcement
           const result = await client.query(
-            `INSERT INTO announcements (text, is_active, created_at, updated_at) 
-             VALUES ($1, $2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) 
-             RETURNING id, text, is_active, created_at, updated_at`,
-            [text.trim(), true],
+            `INSERT INTO announcements (text, translations, is_active, created_at, updated_at) 
+             VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) 
+             RETURNING id, text, translations, is_active, created_at, updated_at`,
+            [sanitize(text), JSON.stringify(translations), true],
           );
 
           await client.query("COMMIT");
@@ -155,7 +166,8 @@ export class AnnouncementController {
       // Create new
       const newAnnouncement: Announcement = {
         id: Date.now(),
-        text: text.trim(),
+        text: sanitize(text),
+        translations,
         is_active: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),

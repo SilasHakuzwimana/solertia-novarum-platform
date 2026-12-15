@@ -1,28 +1,40 @@
-import { Request, Response, NextFunction } from "express";
-import { AuthController } from "../controllers/auth.controller";
+import type { CookieOptions, NextFunction, Request, Response } from "express";
+import { getSession } from "../services/admin.store";
 
-export const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
-  const token = req.headers.authorization?.split(" ")[1];
+const COOKIE = "sn_admin";
+// Scripts cannot read it, and browsers never send it with requests that other sites start
+const options = (req: Request): CookieOptions => ({
+  httpOnly: true,
+  sameSite: "strict",
+  secure: req.secure || process.env.NODE_ENV === "production",
+  path: "/api",
+});
+export const setSessionCookie = (req: Request, res: Response, token: string, expires: Date) =>
+  res.cookie(COOKIE, token, { ...options(req), expires });
+export const clearSessionCookie = (req: Request, res: Response) => res.clearCookie(COOKIE, options(req));
 
-  if (!token) {
-    return res.status(401).json({ error: "Authentication required" });
+export const sessionToken = (req: Request) =>
+  req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([0-9a-f]{64})(?:;|$)`))?.[1];
+
+export const requireAdmin = async (req: Request, res: Response, next: NextFunction) => {
+  const token = sessionToken(req);
+  if (!token)
+    return void res.status(401).json({ success: false, error: "Authentication required" });
+  try {
+    if (!(await getSession(token)))
+      return void res
+        .status(401)
+        .json({ success: false, error: "Your session has expired. Please sign in again." });
+    next();
+  } catch (err) {
+    next(err);
   }
+};
 
-  const sessionStore = AuthController.getSessionStore();
-  const session = sessionStore.get(token);
-  
-  if (!session) {
-    return res.status(401).json({ error: "Invalid or expired session" });
-  }
-
-  // Check if session expired
-  if (new Date() > session.expires) {
-    sessionStore.delete(token);
-    return res.status(401).json({ error: "Session expired" });
-  }
-
-  // Extend session
-  session.expires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
-  req.headers["x-admin-user"] = session.username;
+/** Second lock against forged requests: browsers label the ones that come from another site. */
+export const sameSiteOnly = (req: Request, res: Response, next: NextFunction) => {
+  const from = req.get("sec-fetch-site");
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && (from === "cross-site" || from === "same-site"))
+    return void res.status(403).json({ success: false, error: "Request refused" });
   next();
 };

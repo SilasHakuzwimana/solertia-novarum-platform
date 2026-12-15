@@ -2,21 +2,42 @@
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import { Resend } from "resend";
+import type { Confirmation } from "../controllers/submission.controller";
+import { directionOf, type Language } from "../site/i18n";
+import { translatorFor } from "./locales";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const COMPANY_NAME = "Solertia Novarum Ltd";
 const COMPANY_DOMAIN = "solertianovarum.com";
-const SUPPORT_EMAIL = process.env.EMAIL_SUPPORT || `support@${COMPANY_DOMAIN}`;
-const DASHBOARD_URL =
-  process.env.ADMIN_DASHBOARD_URL || "http://localhost:3004/admin";
+const COMPANY_INBOX = "info.solertianovarum@gmail.com";
+const COMPANY_PHONE = "+250 783 749 019";
+const SUPPORT_EMAIL = process.env.EMAIL_SUPPORT || COMPANY_INBOX;
+/** Where new requests, applications and messages are announced. */
+const NOTIFY_EMAIL = process.env.NOTIFY_EMAIL || COMPANY_INBOX;
+const SITE_URL = process.env.SITE_URL || "http://localhost:3004";
+const DASHBOARD_URL = process.env.ADMIN_DASHBOARD_URL || `${SITE_URL}/admin`;
+
+/** Everything people type must pass through this before it reaches an HTML email. */
+export const escapeHtml = (v: unknown) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) => `&#${c.charCodeAt(0)};`,
+  );
 const LOGIN_URL = process.env.ADMIN_LOGIN_URL || `${DASHBOARD_URL}`;
 
 // ============================================
 // RESEND CONFIGURATION
 // ============================================
-const resend = new Resend(process.env.RESEND_API_KEY);
-const FROM_EMAIL = process.env.EMAIL_FROM || `noreply@${COMPANY_DOMAIN}`;
+// Created only when configured: the constructor throws without a key.
+const resend = process.env.RESEND_API_KEY
+  ? new Resend(process.env.RESEND_API_KEY)
+  : null;
+const RESEND_FROM = process.env.RESEND_FROM_EMAIL || `noreply@${COMPANY_DOMAIN}`;
+// Resend only sends from a domain verified there, which a Gmail address never is
+const resendFirst = Boolean(
+  resend && process.env.RESEND_FROM_EMAIL && !/@(gmail|googlemail)\.com>?\s*$/i.test(RESEND_FROM),
+);
 
 // ============================================
 // NODEMAILER (GMAIL) CONFIGURATION
@@ -24,9 +45,10 @@ const FROM_EMAIL = process.env.EMAIL_FROM || `noreply@${COMPANY_DOMAIN}`;
 const EMAIL_USER = process.env.EMAIL_USER;
 const EMAIL_PASSWORD = process.env.EMAIL_PASS;
 
-if (!EMAIL_USER || !EMAIL_PASSWORD) {
+const smtpReady = Boolean(EMAIL_USER && EMAIL_PASSWORD);
+if (!smtpReady && !resend) {
   console.warn(
-    "[EmailService] EMAIL_USER / EMAIL_PASSWORD are not set. Gmail sending will fail until configured.",
+    "[email] No provider configured. Set EMAIL_USER and EMAIL_PASS, or RESEND_API_KEY.",
   );
 }
 
@@ -38,10 +60,10 @@ const transporter = nodemailer.createTransport({
     user: EMAIL_USER,
     pass: EMAIL_PASSWORD,
   },
-  // Add timeout settings
-  connectionTimeout: 5000,
-  greetingTimeout: 5000,
-  socketTimeout: 5000,
+  // Generous, because connecting can take over five seconds on a slow network
+  connectionTimeout: 20000,
+  greetingTimeout: 20000,
+  socketTimeout: 20000,
 });
 
 const DEFAULT_FROM =
@@ -50,7 +72,7 @@ const DEFAULT_FROM =
 const palette = {
   ink: "#0d2e29",
   deep: "#072421",
-  accent: "#007aff",
+  accent: "#0a3ea8",
   teal: "#0d9488",
   bg: "#eef2f1",
   card: "#ffffff",
@@ -69,13 +91,15 @@ function renderLayout(opts: {
   heading: string;
   bodyHtml: string;
   preheader?: string;
+  language?: Language;
 }): string {
-  const { eyebrow, heading, bodyHtml, preheader = "" } = opts;
+  const { eyebrow, heading, bodyHtml, preheader = "", language = "en" } = opts;
+  const t = translatorFor(language);
   const year = new Date().getFullYear();
 
   return `
 <!DOCTYPE html>
-<html lang="en">
+<html lang="${language}" dir="${directionOf(language)}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -205,11 +229,12 @@ function renderLayout(opts: {
       </div>
       <div class="footer">
         <p>${COMPANY_NAME} &middot; Bugesera District, Rwanda</p>
-        <p>Questions? Reach us at <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
-        <p>&copy; ${year} ${COMPANY_NAME}. All rights reserved. This is an automated message — please do not reply.</p>
+        <p>${t("Questions?")} <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
+        <p>&copy; ${year} ${COMPANY_NAME}</p>
       </div>
     </div>
-  </body>
+  </div>
+</body>
 </html>`;
 }
 
@@ -235,70 +260,108 @@ export class EmailService {
       to: string;
       subject: string;
       html: string;
+      replyTo?: string;
       attachments?: Array<{
         filename: string;
         content: string | Buffer;
         contentType: string;
       }>;
     },
-    useResend: boolean = false,
   ): Promise<boolean> {
-    // Try Gmail first (if not explicitly told to skip)
-    if (!useResend && EMAIL_USER && EMAIL_PASSWORD) {
-      try {
-        console.log(`📧 Attempting to send via Gmail to: ${mailOptions.to}`);
+    const { to, subject, html, attachments } = mailOptions;
+    const replyTo = mailOptions.replyTo || SUPPORT_EMAIL;
 
-        const result = await transporter.sendMail({
-          from: DEFAULT_FROM,
-          to: mailOptions.to,
-          subject: mailOptions.subject,
-          html: mailOptions.html,
-          attachments: mailOptions.attachments,
-        });
-
-        console.log(`✅ Email sent via Gmail: ${result.messageId}`);
-        return true;
-      } catch (gmailError: any) {
-        console.warn(
-          `⚠️ Gmail failed (${gmailError.code || gmailError.message}), falling back to Resend...`,
-        );
-
-        // Check if Resend API key is available
-        if (!process.env.RESEND_API_KEY) {
-          console.error("❌ Resend API key not configured. Email not sent.");
-          return false;
-        }
-      }
+    if (!smtpReady && !resend) {
+      if (process.env.NODE_ENV !== "development") return false;
+      console.log(`[email] (development, not sent) to ${to}: ${subject}`);
+      return true;
     }
 
-    // Try Resend as fallback
-    try {
-      console.log(`📧 Attempting to send via Resend to: ${mailOptions.to}`);
-
-      const fromAddress = process.env.RESEND_FROM_EMAIL || FROM_EMAIL;
-      const result = await resend.emails.send({
-        from: `Solertia Novarum <${fromAddress}>`,
-        to: [mailOptions.to],
-        subject: mailOptions.subject,
-        html: mailOptions.html,
-        attachments: mailOptions.attachments?.map((att) => ({
-          filename: att.filename,
-          content: att.content,
-          contentType: att.contentType,
-        })),
-      });
-
-      if (result.error) {
-        console.error(`❌ Resend API error:`, result.error);
+    const viaSmtp = async () => {
+      if (!smtpReady) return false;
+      try {
+        await transporter.sendMail({ from: DEFAULT_FROM, to, subject, html, replyTo, attachments });
+        return true;
+      } catch (err) {
+        console.warn("[email] SMTP failed:", (err as Error).message);
         return false;
       }
+    };
+    const viaResend = async () => {
+      if (!resend) return false;
+      try {
+        const { error } = await resend.emails.send({
+          from: RESEND_FROM.includes("<") ? RESEND_FROM : `${COMPANY_NAME} <${RESEND_FROM}>`,
+          to: [to],
+          subject,
+          html,
+          replyTo,
+          attachments,
+        });
+        if (error) console.error("[email] Resend failed:", error.message);
+        return !error;
+      } catch (err) {
+        console.error("[email] Resend failed:", (err as Error).message);
+        return false;
+      }
+    };
+    return resendFirst
+      ? (await viaResend()) || (await viaSmtp())
+      : (await viaSmtp()) || (await viaResend());
+  }
 
-      console.log(`✅ Email sent via Resend: ${result.data.id}`);
-      return true;
-    } catch (resendError) {
-      console.error(`❌ Both Gmail and Resend failed:`, resendError);
-      return false;
-    }
+  /** Tells the team that someone wrote in. Replying to it reaches that person. */
+  static async sendSubmissionNotice(
+    label: string,
+    person: string,
+    row: Record<string, unknown>,
+  ): Promise<boolean> {
+    const rows = Object.entries(row)
+      .filter(([, v]) => v && (!Array.isArray(v) || v.length))
+      .map(
+        ([k, v]) => `
+          <tr>
+            <td style="padding:8px 12px 8px 0; color:${palette.muted}; font-size:13px; vertical-align:top; white-space:nowrap;">${escapeHtml(k.replace(/_/g, " "))}</td>
+            <td style="padding:8px 0; font-size:14px; white-space:pre-wrap;">${escapeHtml(Array.isArray(v) ? v.join(", ") : v)}</td>
+          </tr>`,
+      )
+      .join("");
+    return this.sendWithFallback({
+      to: NOTIFY_EMAIL,
+      replyTo: String(row.email),
+      subject: `${label}: ${person}`,
+      html: renderLayout({
+        eyebrow: "Website",
+        heading: `${label} from ${escapeHtml(person)}`,
+        bodyHtml: `<table role="presentation" style="border-collapse:collapse;">${rows}</table>
+          <p style="margin-top:24px;"><a href="${DASHBOARD_URL}" class="button">Open the dashboard</a></p>
+          <p class="muted">Reply to this email to answer ${escapeHtml(person)} directly.</p>`,
+      }),
+    });
+  }
+
+  /** Confirms to a visitor that their form arrived. Never repeats what they typed. */
+  static async sendConfirmation(
+    to: string,
+    person: string,
+    { subject, paragraphs, values }: Confirmation,
+    language: Language,
+  ): Promise<boolean> {
+    const t = translatorFor(language);
+    return this.sendWithFallback({
+      to,
+      subject: `${t(subject, values)} | ${COMPANY_NAME}`,
+      html: renderLayout({
+        language,
+        eyebrow: COMPANY_NAME,
+        heading: t(subject, values),
+        bodyHtml: `<p>${t("Hello {name},", { name: escapeHtml(person) })}</p>
+          ${paragraphs.map((p) => `<p>${t(p, values)}</p>`).join("")}
+          <p>${t("If it is urgent, call or WhatsApp us on {phone}.", {
+            phone: `<span dir="ltr">${COMPANY_PHONE}</span>`,
+          })}</p>`,
+      }),
+    });
   }
 
   // ---------------------------------------------------------------------
@@ -311,10 +374,10 @@ export class EmailService {
     try {
       const html = renderLayout({
         eyebrow: "Admin Dashboard",
-        heading: `Welcome, ${username}`,
+        heading: `Welcome, ${escapeHtml(username)}`,
         preheader: "Your admin account is ready to go",
         bodyHtml: `
-          <p>Hello ${username},</p>
+          <p>Hello ${escapeHtml(username)},</p>
           <p>Your admin account has been created for the ${COMPANY_NAME} admin dashboard. Here's what you can do once you're verified and signed in:</p>
           <div style="background:${palette.successBg}; border-left:3px solid ${palette.successBorder}; border-radius:8px; padding:18px 20px; margin:24px 0;">
             <ul style="margin:0; padding-left:18px; color:${palette.success}; font-size:14px; line-height:1.9;">
@@ -355,7 +418,7 @@ export class EmailService {
         heading: "Confirm your email address",
         preheader: `Your verification code is ${otp}`,
         bodyHtml: `
-          <p>Hello ${username},</p>
+          <p>Hello ${escapeHtml(username)},</p>
           <p>Thanks for creating an account on the <strong>${COMPANY_NAME}</strong> admin dashboard. Enter the code below to confirm this is your email address:</p>
           ${otpBlock(otp)}
           <p class="muted">This code expires in 10 minutes. Until you verify, your account will have limited access.</p>
@@ -389,7 +452,7 @@ export class EmailService {
         heading: "Confirm it's you",
         preheader: `Your sign-in code is ${otp}`,
         bodyHtml: `
-          <p>Hello ${username},</p>
+          <p>Hello ${escapeHtml(username)},</p>
           <p>We received a sign-in attempt on the <strong>${COMPANY_NAME}</strong> admin dashboard. Enter this code to complete your login:</p>
           ${otpBlock(otp)}
           <p class="muted">This code expires in 10 minutes. Our team will never call or email you asking for it.</p>
@@ -423,7 +486,7 @@ export class EmailService {
         heading: "Reset your password",
         preheader: `Your password reset code is ${otp}`,
         bodyHtml: `
-          <p>Hello ${username},</p>
+          <p>Hello ${escapeHtml(username)},</p>
           <p>We received a request to reset the password on your <strong>${COMPANY_NAME}</strong> admin account. Use the code below to continue:</p>
           ${otpBlock(otp)}
           <div style="background:${palette.warnBg}; border-left:3px solid ${palette.warnBorder}; border-radius:8px; padding:14px 18px; margin:24px 0;">
@@ -481,7 +544,7 @@ export class EmailService {
         heading: "Your password was changed",
         preheader: "Confirming a recent password reset on your account",
         bodyHtml: `
-          <p>Hello ${username},</p>
+          <p>Hello ${escapeHtml(username)},</p>
           <p>This confirms that the password for your ${COMPANY_NAME} admin account was successfully changed.</p>
           <div style="background:${palette.successBg}; border-left:3px solid ${palette.successBorder}; border-radius:8px; padding:16px 20px; margin:24px 0;">
             <p style="margin:0; color:${palette.success}; font-weight:600; font-size:14px;">Password updated successfully.</p>
@@ -521,13 +584,13 @@ export class EmailService {
     try {
       const html = renderLayout({
         eyebrow: "Dashboard Report",
-        heading: subject || "Your report is ready",
+        heading: escapeHtml(subject || "Your report is ready"),
         preheader: "A new report has been generated from the admin dashboard",
         bodyHtml: `
           <p>Hello,</p>
           <p>A report has been generated from the ${COMPANY_NAME} admin dashboard.</p>
           <div style="background:#f8fafa; border-left:3px solid ${palette.accent}; border-radius:8px; padding:16px 20px; margin:24px 0;">
-            <p style="margin:0; font-size:14px; color:${palette.ink};">${message || "Please find the attached report."}</p>
+            <p style="margin:0; font-size:14px; color:${palette.ink};">${escapeHtml(message || "Please find the attached report.")}</p>
           </div>
           <p class="muted">${attachments.length} file${attachments.length === 1 ? "" : "s"} attached &middot; generated ${new Date().toLocaleString()}</p>
         `,
@@ -551,30 +614,23 @@ export class EmailService {
   static async sendReply(
     to: string,
     subject: string,
-    htmlContent: string,
-    includeAttachments: boolean = false,
+    recipientName: string,
+    message: string,
+    language: Language = "en",
   ): Promise<boolean> {
-    try {
-      const html = renderLayout({
-        eyebrow: "Message from our team",
-        heading: subject || `A reply from ${COMPANY_NAME}`,
-        preheader: "You have a new reply regarding your inquiry",
-        bodyHtml: `
-          <div style="font-size:15px; line-height:1.65; color:${palette.ink};">
-            ${htmlContent}
-          </div>
-        `,
-      });
-
-      return await this.sendWithFallback({
-        to,
-        subject,
-        html,
-      });
-    } catch (error) {
-      console.error("Failed to send reply email:", error);
-      return false;
-    }
+    const t = translatorFor(language);
+    return this.sendWithFallback({
+      to,
+      subject,
+      html: renderLayout({
+        language,
+        eyebrow: COMPANY_NAME,
+        heading: escapeHtml(subject),
+        bodyHtml: `${recipientName ? `<p>${t("Hello {name},", { name: escapeHtml(recipientName) })}</p>` : ""}
+          <p dir="auto" style="white-space:pre-wrap;">${escapeHtml(message)}</p>
+          <p>${COMPANY_NAME}<br/><span dir="ltr">${COMPANY_PHONE}</span></p>`,
+      }),
+    });
   }
 }
 

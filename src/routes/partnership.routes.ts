@@ -1,18 +1,14 @@
 import { Router } from "express";
-import { PartnershipController } from "../controllers/partnership.controller";
+import { partnerships } from "../controllers/submission.controller";
 import { requireAdmin } from "../middleware/auth.middleware";
+import { submissionLimiter } from "../middleware/rate-limit";
 
 const router = Router();
 
-// Public routes
-router.get("/", PartnershipController.getAll);
-router.get("/:id", PartnershipController.getOne);
-router.post("/", PartnershipController.create);
-router.delete("/:id", PartnershipController.delete);
+router.post("/", submissionLimiter, partnerships.create);
 
-// Admin routes
-router.get("/admin/all", requireAdmin, PartnershipController.adminGetAll);
-router.put("/admin/:id", requireAdmin, PartnershipController.adminUpdate);
-router.delete("/admin/:id", requireAdmin, PartnershipController.adminDelete);
+router.get("/admin/all", requireAdmin, partnerships.list);
+router.put("/admin/:id", requireAdmin, partnerships.update);
+router.delete("/admin/:id", requireAdmin, partnerships.remove);
 
 export default router;

@@ -3,6 +3,7 @@ import apiClient from "../api/client";
 export interface Announcement {
   id: number;
   text: string;
+  translations: Record<string, string>;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -10,18 +11,12 @@ export interface Announcement {
 
 export const AnnouncementService = {
   // Get active announcement (public)
-  async getActiveAnnouncement(token?: string): Promise<Announcement | null> {
+  async getActiveAnnouncement(): Promise<Announcement | null> {
     try {
-      const headers: any = {};
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-
       const response = await apiClient.fetchWithTimeout(
         "/api/announcements/active",
         {
           method: "GET",
-          headers,
         },
       );
 
@@ -36,13 +31,10 @@ export const AnnouncementService = {
   },
 
   // Get all announcements (admin only)
-  async getAllAnnouncements(token: string): Promise<Announcement[]> {
+  async getAllAnnouncements(): Promise<Announcement[]> {
     try {
       const response = await apiClient.fetchWithTimeout("/api/announcements", {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
       });
 
       if (response.status === 200 && response.data?.success) {
@@ -57,37 +49,27 @@ export const AnnouncementService = {
 
   // Create or update announcement (admin only)
   async updateAnnouncement(
-    token: string,
     text: string,
-  ): Promise<Announcement | null> {
+    translations: Record<string, string>,
+  ): Promise<{ data?: Announcement; error?: string }> {
     try {
       const response = await apiClient.fetchWithTimeout("/api/announcements", {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, translations }),
       });
-
-      if (response.status === 200 && response.data?.success) {
-        return response.data.data;
-      }
-      return null;
-    } catch (error) {
-      console.error("Failed to update announcement:", error);
-      throw error;
+      return response.status === 200 && response.data?.success
+        ? { data: response.data.data }
+        : { error: response.data?.error ?? response.error };
+    } catch {
+      return { error: "Network error. Please try again." };
     }
   },
 
   // Delete announcement (admin only)
-  async deleteAnnouncement(token: string): Promise<boolean> {
+  async deleteAnnouncement(): Promise<boolean> {
     try {
       const response = await apiClient.fetchWithTimeout("/api/announcements", {
         method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
       });
 
       return (response.status === 200 && response.data?.success) || false;
