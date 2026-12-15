@@ -1,79 +1,83 @@
-const { Pool } = require("pg");
-const fs = require("fs");
-const path = require("path");
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import pg from "pg";
+import dotenv from "dotenv";
 
-const pool = new Pool({
-  user: process.env.DB_USER || "solvertia",
-  password: process.env.DB_PASSWORD || "solvertia123",
-  host: process.env.DB_HOST || "postgres",
-  port: parseInt(process.env.DB_PORT || "5432"),
-  database: process.env.DB_NAME || "solvertia_db",
-});
+const here = path.dirname(fileURLToPath(import.meta.url));
+const MIGRATION_LOCK = 157162866; // any constant shared by all instances
 
-async function runMigrations() {
+/** Hosted Postgres needs SSL, a local one usually has none. DATABASE_SSL overrides. */
+export function poolConfig() {
+  dotenv.config({ quiet: true });
+  const { DATABASE_URL, DATABASE_SSL, DATABASE_CA, NODE_ENV } = process.env;
+  const ssl = DATABASE_SSL ? DATABASE_SSL === "true" : NODE_ENV === "production";
+  const base = DATABASE_URL
+    ? { connectionString: DATABASE_URL }
+    : {
+        user: process.env.DB_USER || "solvertia",
+        password: process.env.DB_PASSWORD,
+        host: process.env.DB_HOST || "localhost",
+        port: parseInt(process.env.DB_PORT || "5432"),
+        database: process.env.DB_NAME || "solvertia_db",
+      };
+  return {
+    ...base,
+    connectionTimeoutMillis: 5000,
+    // With the provider's certificate, the server also proves who it is
+    ssl: ssl ? (DATABASE_CA ? { ca: DATABASE_CA.replace(/\\n/g, "\n") } : { rejectUnauthorized: false }) : false,
+  };
+}
+
+/**
+ * Applies every migration in db/migrations that has not run yet, all or none. Safe to call on each boot.
+ * The lock belongs to the transaction, so it also works through a connection pooler.
+ */
+export async function runMigrations(pool) {
+  const dir = path.join(here, "migrations");
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+  const pending = async (db) => {
+    const { rows } = await db.query("SELECT name FROM migrations");
+    const done = new Set(rows.map((r) => r.name));
+    return files.filter((f) => !done.has(f));
+  };
+  const { rows } = await pool.query("SELECT to_regclass('migrations') IS NOT NULL AS started");
+  if (rows[0].started && !(await pending(pool)).length) return;
+
   const client = await pool.connect();
-
+  let current = "";
   try {
-    // Create migrations table if it doesn't exist
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK]);
     await client.query(`
       CREATE TABLE IF NOT EXISTS migrations (
         id SERIAL PRIMARY KEY,
         name VARCHAR(255) NOT NULL UNIQUE,
         executed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-    `);
-
-    // Get list of already executed migrations
-    const { rows: executedMigrations } = await client.query(
-      "SELECT name FROM migrations ORDER BY id",
-    );
-    const executedNames = new Set(executedMigrations.map((row) => row.name));
-
-    // Read migration files
-    const migrationsDir = path.join(__dirname, "migrations");
-    const files = fs
-      .readdirSync(migrationsDir)
-      .filter((f) => f.endsWith(".sql"))
-      .sort();
-
-    for (const file of files) {
-      if (executedNames.has(file)) {
-        console.log(`⏭️  Skipping ${file} - already executed`);
-        continue;
-      }
-
-      console.log(`🔄 Running migration: ${file}`);
-      const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
-
-      await client.query("BEGIN");
-      try {
-        await client.query(sql);
-        await client.query("INSERT INTO migrations (name) VALUES ($1)", [file]);
-        await client.query("COMMIT");
-        console.log(`✅ Migration ${file} completed successfully`);
-      } catch (err) {
-        await client.query("ROLLBACK");
-        console.error(`❌ Migration ${file} failed:`, err);
-        throw err;
-      }
+      )`);
+    const applied = await pending(client);
+    for (current of applied) {
+      await client.query(fs.readFileSync(path.join(dir, current), "utf8"));
+      await client.query("INSERT INTO migrations (name) VALUES ($1)", [current]);
     }
-
-    console.log("✅ All migrations completed successfully");
+    current = "";
+    await client.query("COMMIT");
+    for (const file of applied) console.log(`[db] applied ${file}`);
   } catch (err) {
-    console.error("❌ Migration failed:", err);
-    throw err;
+    await client.query("ROLLBACK").catch(() => {});
+    throw current ? new Error(`Migration ${current} failed: ${err.message}`) : err;
   } finally {
     client.release();
-    await pool.end();
   }
 }
 
-// Run migrations if this file is executed directly
-if (require.main === module) {
-  runMigrations().catch((err) => {
-    console.error("Migration error:", err);
-    process.exit(1);
-  });
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const pool = new pg.Pool(poolConfig());
+  runMigrations(pool)
+    .then(() => console.log("[db] migrations up to date"))
+    .catch((err) => {
+      console.error("[db]", err.message);
+      process.exitCode = 1;
+    })
+    .finally(() => pool.end());
 }
-
-module.exports = runMigrations;
