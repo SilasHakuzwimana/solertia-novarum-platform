@@ -2,6 +2,8 @@
 
 The public website and admin dashboard of Solertia Novarum Ltd: software services, the Umuhanda Prep and Educatum products, and the training academy with its courses and internships.
 
+**Live site:** <https://solertianovarum.vercel.app>
+
 ## Manuals
 
 | Read this | To |

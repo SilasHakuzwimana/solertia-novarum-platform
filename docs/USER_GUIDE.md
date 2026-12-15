@@ -13,7 +13,7 @@ For staff who answer enquiries and keep the website up to date. You need no tech
 
 ## Sign in
 
-1. Open `/admin` on the website, for example `https://solertianovarum.com/admin`.
+1. Open `/admin` on the website, at <https://solertianovarum.vercel.app/admin>.
 2. Enter your email and password and choose **Login**.
 3. Enter the six-digit code sent to your email, then choose **Verify OTP**.
 

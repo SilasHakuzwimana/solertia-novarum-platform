@@ -2,6 +2,17 @@
 
 The platform has two parts: the app (pages and API) and a PostgreSQL database. You can run the app on Vercel or as a Docker container. The database is always separate.
 
+## Current production
+
+| | |
+| --- | --- |
+| Address | <https://solertianovarum.vercel.app> |
+| App | Vercel, deployed on every push to `main` |
+| Database | PostgreSQL on Neon, project `solertia-novarum-platform-db` |
+| Health check | <https://solertianovarum.vercel.app/api/health> |
+
+The Vercel address is the official one until `solertianovarum.com` is secured: see [step 5](#5-connect-the-domain).
+
 ## Which host
 
 | | Vercel | Docker host (Render, Railway, a VPS) |
@@ -18,7 +29,13 @@ Both run every feature, including the dashboard.
 
 ### 1. Create the database
 
-Vercel does not run PostgreSQL itself. Create a database with a provider such as Neon or Supabase, in a region near your visitors, and copy its **pooled** connection string. Pooling matters because Vercel can open many connections at once.
+Vercel does not run PostgreSQL itself. Production uses [Neon](https://neon.com). To set up a new one:
+
+1. Create a project in **AWS Europe Central 1 (Frankfurt)**, the closest region Neon offers to East Africa. The region cannot be changed later.
+2. Choose only Postgres. The platform does not use Neon's other services, and does not need the `neon` commands.
+3. Open **Connect**, turn on **Connection pooling** and copy the connection string. Its address contains `-pooler`. Pooling matters because Vercel can open many connections at once.
+
+Any other PostgreSQL provider works too, with its own pooled connection string.
 
 ### 2. Set the variables
 
@@ -28,18 +45,24 @@ In the Vercel project, open **Settings → Environment Variables** and add these
 | --- | --- |
 | `DATABASE_URL` | The pooled connection string |
 | `DATABASE_SSL` | `true` |
-| `SITE_URL` | `https://solertianovarum.com`, without a slash at the end |
+| `SITE_URL` | The address visitors use, without a slash at the end: `https://solertianovarum.vercel.app` until the domain is connected |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_USERNAME` | The first admin |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE` | `smtp.gmail.com`, `587`, `false` |
 | `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM` | The mailbox, its app password and the sender shown |
 
-For Preview, use a **different database**. Otherwise test deployments change the real one.
+New values only take effect after a redeploy. For Preview, use a **different database**. Otherwise test deployments change the real one.
 
 ### 3. Deploy
 
 Push to GitHub, or run `npx vercel deploy`. [vercel.json](../vercel.json) already holds the build settings, so leave the ones in the dashboard alone. If the project has a **Root Directory**, it must be the repository root.
 
-In **Settings → Functions**, choose the region closest to the database.
+In **Settings → Functions**, choose **Frankfurt (fra1)**, the same city as the database, then redeploy. One request can query the database several times, so distance between the two slows the site. To see where the API runs:
+
+```bash
+curl -sI https://solertianovarum.vercel.app/api/health | grep -i x-vercel-id
+```
+
+The second code in the answer is the function's region. It should be `fra1`.
 
 ### 4. Check it
 
@@ -50,12 +73,12 @@ In **Settings → Functions**, choose the region closest to the database.
 
 ### 5. Connect the domain
 
-Add `solertianovarum.com` under **Settings → Domains**, and create the DNS records it shows at your domain registrar.
+Add `solertianovarum.com` under **Settings → Domains**, and create the DNS records it shows at your domain registrar. Once the domain opens the site, change `SITE_URL` to `https://solertianovarum.com` and redeploy: page links, the sitemap and emails all use it.
 
 ## Docker
 
 ```bash
-docker build --build-arg SITE_URL=https://solertianovarum.com -t solertia-website .
+docker build --build-arg SITE_URL=https://solertianovarum.vercel.app -t solertia-website .
 docker run -p 3004:3004 --env-file .env -e NODE_ENV=production solertia-website
 ```
 
@@ -95,6 +118,7 @@ Gmail with an app password works from the first day. Once you own the domain, ve
 | Problem | Likely cause |
 | --- | --- |
 | `/api/health` says `unavailable` | Wrong `DATABASE_URL` or `DATABASE_SSL`. The logs show the reason after `[db]`. |
+| The API is slow | The function and the database are in different regions. Check the region as in step 3. On Neon's free plan, the first request after a quiet period also waits for the database to wake. |
 | No emails | Wrong SMTP values, or a Resend sender on a domain that is not verified. Look for `[email]` in the logs. |
 | "wrong version number" in the logs | `EMAIL_SECURE=true` with port 587. Use `false`. |
 | Links or the sitemap show the wrong address | `SITE_URL` was not set while building. Set it and redeploy. |
