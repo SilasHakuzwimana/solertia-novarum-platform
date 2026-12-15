@@ -3,36 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>
-      Solertia Novarum Ltd — Enterprise Technology Solutions &amp; Training
-      Academy
-    </title>
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="/solertia_novarum_official_stamp_blue.png"
-    />
-    <script>
-      // Fix platform/iframe issue where window.fetch has only a getter and throws errors when overridden
-      (function () {
-        try {
-          const originalFetch = window.fetch;
-          let currentFetch = originalFetch;
-          Object.defineProperty(window, "fetch", {
-            get() {
-              return currentFetch;
-            },
-            set(value) {
-              currentFetch = value;
-            },
-            configurable: true,
-            enumerable: true,
-          });
-        } catch (e) {
-          console.warn("Failed to patch window.fetch getter/setter:", e);
-        }
-      })();
-    </script>
+    <script src="/theme.js"></script>
+    <title>Solertia Novarum Ltd</title>
+    <meta name="theme-color" content="#0a3ea8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body>
     <div id="root"></div>

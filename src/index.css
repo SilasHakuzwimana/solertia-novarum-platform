@@ -1,297 +1,218 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+@import "@fontsource-variable/figtree/wght.css";
+@import "@fontsource-variable/bricolage-grotesque/wght.css";
 @import "tailwindcss";
 
-:root {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Space Grotesk", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+@theme {
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --color-brand-teal: #0d9488;
-  --color-brand-blue: #007aff;
-  --color-brand-gold: #d97706;
+  /* Taken from the company emblem and stamp */
+  --color-ink: #0b1b3a;
+  --color-body: #43506a;
+  --color-azure: #0a3ea8; /* text, borders */
+  --color-brand: #0a3ea8; /* behind white text */
+  --color-brand-deep: #072c7a;
+  --color-jade: #0c7867;
+  --color-spark: #e0a021;
+  --color-mist: #f2f6fb;
+  --color-line: #d5deea;
+  --color-line-strong: #b9c6d8;
+  --color-page: #fff;
+  --color-deep: #0b1b3a; /* dark bands, in both themes */
+  --color-notice: #fdf3dc;
+  --color-notice-ink: #714c00;
+  --color-success: #eef8f5;
+}
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* public/theme.js sets data-theme before the page is drawn */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ink: #e9effa;
+  --color-body: #b4c0d6;
+  --color-azure: #93b7ff;
+  --color-brand: #2557c7;
+  --color-brand-deep: #1c45a3;
+  --color-jade: #57cdb6;
+  --color-mist: #16233e;
+  --color-line: #2c3c5b;
+  --color-line-strong: #40547a;
+  --color-page: #0d1729;
+  --color-deep: #070e1c;
+  --color-notice: #3a2d0c;
+  --color-notice-ink: #f5d68e;
+  --color-success: #10302d;
+
+  /* Tinted notices and badges: the pale tints go dark, their text goes pale */
+  --color-red-50: #3a1519;
+  --color-red-100: #4a1a1f;
+  --color-red-200: #6d2a31;
+  --color-red-700: #ffa3a3;
+  --color-red-800: #ffb9b9;
+  --color-red-900: #ffd0d0;
+  --color-amber-50: #332608;
+  --color-amber-100: #45330b;
+  --color-amber-200: #66501a;
+  --color-amber-600: #f3c45c;
+  --color-amber-700: #f6cf78;
+  --color-amber-900: #fbe3ae;
+  --color-green-50: #0f2e1f;
+  --color-green-200: #215c3f;
+  --color-green-700: #86e0ae;
+  --color-emerald-100: #123c2c;
+  --color-emerald-700: #7fdcb3;
+  --color-emerald-900: #b5f0d5;
+  --color-blue-50: #13264a;
+  --color-blue-100: #193360;
+  --color-blue-200: #2a4a82;
+  --color-blue-600: #93b7ff;
+  --color-blue-700: #a9c6ff;
+  --color-blue-900: #cfdfff;
+  --color-indigo-100: #2a2a5e;
+  --color-indigo-900: #d5d6ff;
+  --color-teal-50: #0f302d;
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
+  }
   body {
-    background-color: #0b132b;
-    color: #f3f4f6;
+    background: var(--color-page);
+    color: var(--color-ink);
     font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-spark);
+    outline-offset: 2px;
   }
 }
 
-/* Glassmorphism utility */
-.glass-panel {
-  background: rgba(17, 24, 39, 0.7);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+@layer components {
+  .wrap {
+    @apply mx-auto w-full max-w-[76rem] px-5 sm:px-8;
+  }
+  .display,
+  .h2 {
+    @apply font-display font-bold text-balance;
+    letter-spacing: -0.025em;
+    line-height: 1.04;
+  }
+  .h2 {
+    font-size: clamp(1.9rem, 1.3rem + 2.2vw, 3rem);
+  }
+  .h3 {
+    @apply font-display text-xl font-semibold text-balance;
+    letter-spacing: -0.01em;
+  }
+  .lead {
+    @apply max-w-[60ch] text-lg leading-relaxed text-body text-pretty;
+  }
+  .btn,
+  .btn-primary,
+  .btn-quiet,
+  .btn-light {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-5 py-3 text-base font-semibold transition-colors disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply bg-brand text-white hover:bg-brand-deep;
+  }
+  .btn-quiet {
+    @apply border border-ink/25 text-ink hover:border-ink hover:bg-mist;
+  }
+  .btn-light {
+    @apply bg-white text-[#0b1b3a] hover:bg-[#e6edf8];
+  }
+  .link {
+    @apply font-semibold text-azure underline decoration-azure/30 decoration-2 underline-offset-4 hover:decoration-azure;
+  }
+  .field {
+    @apply block w-full rounded-lg border border-[#8492aa] bg-page px-3.5 py-3 text-base text-ink placeholder:text-[#68758e] dark:placeholder:text-[#93a1bb] focus:border-azure focus:outline-3 focus:outline-offset-0 focus:outline-azure/25;
+  }
+  .field[aria-invalid="true"] {
+    @apply border-red-700;
+  }
 }
 
-.glass-panel-light {
-  background: rgba(11, 19, 43, 0.55);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+/* Arabic letters join, and Arabic and Chinese need more room than Latin headings */
+:lang(ar) {
+  --font-sans: "Segoe UI", "Geeza Pro", "Noto Sans Arabic", Tahoma, sans-serif;
+  --font-display: var(--font-sans);
+}
+:lang(zh) {
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  --font-display: var(--font-sans);
+}
+:is(:lang(ar), :lang(zh)):is(.display, .h2, .h3, .font-display) {
+  letter-spacing: 0;
+  line-height: 1.3;
 }
 
-.glow-btn:hover {
-  box-shadow: 0 0 20px rgba(0, 122, 255, 0.4);
-}
-
-.glow-btn-gold:hover {
-  box-shadow: 0 0 20px rgba(217, 119, 6, 0.45);
-}
-
-/* Admin Dashboard Styles */
-.glass-panel-dark {
-  background: rgba(9, 26, 24, 0.95);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(13, 148, 136, 0.2);
-}
-
-.glow-btn {
-  box-shadow: 0 0 30px rgba(0, 122, 255, 0.15);
-}
-
-.glow-btn:hover {
-  box-shadow: 0 0 40px rgba(0, 122, 255, 0.25);
-  transform: translateY(-1px);
-}
-
-.glow-btn-gold {
-  box-shadow: 0 0 30px rgba(245, 158, 11, 0.15);
-}
-
-.glow-btn-gold:hover {
-  box-shadow: 0 0 40px rgba(245, 158, 11, 0.25);
-  transform: translateY(-1px);
-}
-
-/* Admin specific animations */
+/* Admin */
 @keyframes fadeIn {
   from {
     opacity: 0;
     transform: translateY(-10px);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
-
 .animate-fadeIn {
   animation: fadeIn 0.3s ease-out;
 }
-
-/* Scrollbar styling for admin */
-.admin-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.admin-scrollbar::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.05);
-  border-radius: 3px;
-}
-
-.admin-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(13, 148, 136, 0.3);
-  border-radius: 3px;
-}
-
-.admin-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(13, 148, 136, 0.5);
-}
-
-/* OTP Input Styles */
-.otp-input {
-  letter-spacing: 8px;
-  font-family: var(--font-mono);
-}
-
-.otp-input:focus {
-  outline: none;
-  border-color: #007aff;
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.1);
-}
-
-/* Password Strength Indicator */
-.password-strength {
-  height: 4px;
-  border-radius: 2px;
-  transition: all 0.3s ease;
-}
-
-.password-strength.weak {
-  background: #ef4444;
-  width: 33%;
-}
-
-.password-strength.medium {
-  background: #f59e0b;
-  width: 66%;
-}
-
-.password-strength.strong {
-  background: #10b981;
-  width: 100%;
-}
-
-/* Login Screen Animations */
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.login-form {
-  animation: slideUp 0.5s ease-out;
-}
-
-/* Input focus glow */
-.input-glow:focus {
-  box-shadow:
-    0 0 0 3px rgba(0, 122, 255, 0.2),
-    0 0 20px rgba(0, 122, 255, 0.1);
-}
-
-/* Card hover effects */
-.dashboard-card {
-  transition: all 0.3s ease;
-}
-
-.dashboard-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
-}
-
-/* Status badges */
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.25rem 0.75rem;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.status-badge.pending {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.status-badge.approved {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.status-badge.rejected {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.status-badge.in-review {
-  background: #dbeafe;
-  color: #1e40af;
-}
-
-.status-badge.completed {
-  background: #e0e7ff;
-  color: #3730a3;
-}
-
-/* Toast notifications */
-.toast {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  padding: 16px 24px;
-  border-radius: 12px;
-  background: rgba(17, 24, 39, 0.95);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: white;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
-  z-index: 9999;
-  animation: slideUp 0.3s ease-out;
-}
-
-.toast.success {
-  border-color: #10b981;
-}
-
-.toast.error {
-  border-color: #ef4444;
-}
-
-.toast.info {
-  border-color: #3b82f6;
-}
-
-/* Improve focus indicators for accessibility */
-*:focus-visible {
-  outline: 2px solid #007aff;
-  outline-offset: 2px;
-}
-
-/* Ensure all text meets WCAG AA standards */
-:root {
-  --text-primary: #1a1a1a;
-  --text-secondary: #4a4a4a;
-  --text-on-dark: #ffffff;
-  --text-muted: #6b7280;
-}
-
-/* For dark backgrounds, ensure text is white/very light */
-.bg-dark {
-  color: #ffffff;
-}
-
-/* For interactive elements, ensure text contrast */
-button,
-a,
-input,
-select,
-textarea {
-  color: inherit;
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 .animate-slide-up {
-  animation: slideUp 0.3s ease-out forwards;
+  animation: fadeIn 0.3s ease-out;
 }
 
-/* src/index.css */
-@keyframes marquee {
-  0% {
-    transform: translateX(100%);
-  }
-  100% {
-    transform: translateX(-100%);
+/* One entrance, on the home page hero only */
+@keyframes rise {
+  from {
+    transform: translateY(28px);
   }
 }
-
-.animate-marquee {
-  display: inline-block;
-  animation: marquee 20s linear infinite;
+.rise {
+  animation: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* Pause animation on hover */
-.animate-marquee:hover {
-  animation-play-state: paused;
+/* Announcements enter from the end of the line and leave past its start */
+.slide-in {
+  animation: slide-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.slide-out {
+  animation: slide-out 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+[dir="rtl"] :is(.slide-in, .slide-out) {
+  --slide: -1;
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(calc(100% * var(--slide, 1)));
+    opacity: 0;
+  }
+}
+@keyframes slide-out {
+  to {
+    transform: translateX(calc(-100% * var(--slide, 1)));
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
