@@ -4,7 +4,6 @@ import {
   Mail,
   Lock,
   User,
-  Phone,
   Eye,
   EyeOff,
   CheckCircle,
@@ -13,12 +12,13 @@ import {
   Loader2,
 } from "lucide-react";
 import { apiClient } from "../../api/client";
+import { MESSAGES, isEmail } from "../../site/checks";
 import { Link, useNavigate } from "react-router-dom";
 
 interface RegisterFormData {
+  invite_code: string;
   full_name: string;
   email: string;
-  phone_number: string;
   password: string;
   confirm_password: string;
 }
@@ -29,8 +29,7 @@ interface RegisterResponse {
     id: number;
     full_name: string;
     email: string;
-    phone_number: string;
-    password: string;
+      password: string;
     confirm_password: string;
     role: string;
     created_at: string;
@@ -42,9 +41,9 @@ interface RegisterResponse {
 const Register: React.FC = () => {
   const navigate = useNavigate();
   const [formData, setFormData] = useState<RegisterFormData>({
+    invite_code: "",
     full_name: "",
     email: "",
-    phone_number: "",
     password: "",
     confirm_password: "",
   });
@@ -59,6 +58,8 @@ const Register: React.FC = () => {
 
   const validateField = (name: string, value: string): string | null => {
     switch (name) {
+      case "invite_code":
+        return value.trim() ? null : "Invite code is required";
       case "full_name":
         if (!value.trim()) return "Full name is required";
         if (value.trim().length < 2)
@@ -66,19 +67,7 @@ const Register: React.FC = () => {
         return null;
       case "email":
         if (!value.trim()) return "Email is required";
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))
-          return "Please enter a valid email address";
-        return null;
-      case "phone_number":
-        if (
-          value &&
-          !/^[\+]?[(]?[0-9]{3}[)]?[-\s\.]?[0-9]{3}[-\s\.]?[0-9]{4,6}$/.test(
-            value,
-          )
-        ) {
-          return "Please enter a valid phone number";
-        }
-        return null;
+        return isEmail(value.trim()) ? null : MESSAGES.email;
       case "password":
         if (!value) return "Password is required";
         if (value.length < 8) return "Password must be at least 8 characters";
@@ -148,6 +137,7 @@ const Register: React.FC = () => {
         {
           method: "POST",
           body: JSON.stringify({
+            inviteCode: formData.invite_code.trim(),
             username: formData.full_name.trim(),
             email: formData.email.trim().toLowerCase(),
             password: formData.password,
@@ -185,11 +175,11 @@ const Register: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-linear-to-br from-teal-900 via-[#103a35] to-[#122e2a] flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-8">
+      <div className="bg-page rounded-2xl shadow-2xl max-w-md w-full p-8">
         {/* Header */}
         <div className="text-center mb-8">
-          <h2 className="text-3xl font-bold text-slate-900">Create Account</h2>
-          <p className="text-slate-600 mt-2">Join Solertia Novarum</p>
+          <h2 className="text-3xl font-bold text-ink">Create Account</h2>
+          <p className="text-body mt-2">Staff only. Ask an administrator for an invite code.</p>
         </div>
 
         {/* Success Message */}
@@ -215,13 +205,37 @@ const Register: React.FC = () => {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          <div>
+            <label
+              htmlFor="invite_code"
+              className="block text-sm font-medium text-body mb-1"
+            >
+              Invite code *
+            </label>
+            <input
+              id="invite_code"
+              type="password"
+              name="invite_code"
+              autoComplete="off"
+              value={formData.invite_code}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              className="w-full px-4 py-2.5 border border-line rounded-lg focus:outline-none focus:border-azure"
+            />
+            {getFieldError("invite_code") && (
+              <p className="text-xs text-red-600 mt-1">
+                {getFieldError("invite_code")}
+              </p>
+            )}
+          </div>
+
           {/* Full Name */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               Full Name *
             </label>
             <div className="relative">
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-body" />
               <input
                 type="text"
                 name="full_name"
@@ -232,7 +246,7 @@ const Register: React.FC = () => {
                 className={`w-full pl-10 pr-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 transition-all ${
                   getFieldError("full_name")
                     ? "border-red-300 focus:border-red-500 focus:ring-red-200"
-                    : "border-slate-200 focus:border-[#007aff] focus:ring-[#007aff]/20"
+                    : "border-line focus:border-azure focus:ring-azure/20"
                 }`}
               />
             </div>
@@ -245,13 +259,16 @@ const Register: React.FC = () => {
 
           {/* Email */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               Email Address *
             </label>
             <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-body" />
               <input
                 type="email"
+                aria-label="Email address"
+                aria-invalid={Boolean(getFieldError("email"))}
+                aria-describedby="register-email-note"
                 name="email"
                 value={formData.email}
                 onChange={handleChange}
@@ -260,52 +277,24 @@ const Register: React.FC = () => {
                 className={`w-full pl-10 pr-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 transition-all ${
                   getFieldError("email")
                     ? "border-red-300 focus:border-red-500 focus:ring-red-200"
-                    : "border-slate-200 focus:border-[#007aff] focus:ring-[#007aff]/20"
+                    : "border-line focus:border-azure focus:ring-azure/20"
                 }`}
               />
             </div>
             {getFieldError("email") && (
-              <p className="text-xs text-red-500 mt-1">
+              <p id="register-email-note" role="alert" className="text-sm font-semibold text-red-700 mt-1">
                 {getFieldError("email")}
-              </p>
-            )}
-          </div>
-
-          {/* Phone Number */}
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Phone Number (Optional)
-            </label>
-            <div className="relative">
-              <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="tel"
-                name="phone_number"
-                value={formData.phone_number}
-                onChange={handleChange}
-                onBlur={handleBlur}
-                placeholder="+250 78X XXX XXX"
-                className={`w-full pl-10 pr-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 transition-all ${
-                  getFieldError("phone_number")
-                    ? "border-red-300 focus:border-red-500 focus:ring-red-200"
-                    : "border-slate-200 focus:border-[#007aff] focus:ring-[#007aff]/20"
-                }`}
-              />
-            </div>
-            {getFieldError("phone_number") && (
-              <p className="text-xs text-red-500 mt-1">
-                {getFieldError("phone_number")}
               </p>
             )}
           </div>
 
           {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               Password *
             </label>
             <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-body" />
               <input
                 type={showPassword ? "text" : "password"}
                 name="password"
@@ -316,13 +305,13 @@ const Register: React.FC = () => {
                 className={`w-full pl-10 pr-12 py-2.5 border rounded-lg focus:outline-none focus:ring-2 transition-all ${
                   getFieldError("password")
                     ? "border-red-300 focus:border-red-500 focus:ring-red-200"
-                    : "border-slate-200 focus:border-[#007aff] focus:ring-[#007aff]/20"
+                    : "border-line focus:border-azure focus:ring-azure/20"
                 }`}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-body hover:text-body transition-colors"
               >
                 {showPassword ? (
                   <EyeOff className="w-4 h-4" />
@@ -336,7 +325,7 @@ const Register: React.FC = () => {
                 {getFieldError("password")}
               </p>
             )}
-            <ul className="text-xs text-slate-500 mt-2 space-y-0.5">
+            <ul className="text-xs text-body mt-2 space-y-0.5">
               <li
                 className={
                   formData.password.length >= 8 ? "text-green-600" : ""
@@ -370,11 +359,11 @@ const Register: React.FC = () => {
 
           {/* Confirm Password */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label className="block text-sm font-medium text-body mb-1">
               Confirm Password *
             </label>
             <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-body" />
               <input
                 type={showConfirmPassword ? "text" : "password"}
                 name="confirm_password"
@@ -385,13 +374,13 @@ const Register: React.FC = () => {
                 className={`w-full pl-10 pr-12 py-2.5 border rounded-lg focus:outline-none focus:ring-2 transition-all ${
                   getFieldError("confirm_password")
                     ? "border-red-300 focus:border-red-500 focus:ring-red-200"
-                    : "border-slate-200 focus:border-[#007aff] focus:ring-[#007aff]/20"
+                    : "border-line focus:border-azure focus:ring-azure/20"
                 }`}
               />
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-body hover:text-body transition-colors"
               >
                 {showConfirmPassword ? (
                   <EyeOff className="w-4 h-4" />
@@ -411,7 +400,7 @@ const Register: React.FC = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-linear-to-r from-[#007aff] to-teal-600 hover:from-teal-600 hover:to-[#007aff] text-white font-bold py-3 px-4 rounded-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 mt-2"
+            className="w-full bg-linear-to-r from-brand to-teal-600 hover:from-teal-600 hover:to-brand text-white font-bold py-3 px-4 rounded-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 mt-2"
           >
             {loading ? (
               <>
@@ -426,11 +415,11 @@ const Register: React.FC = () => {
 
         {/* Login Link */}
         <div className="mt-6 text-center">
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-body">
             Already have an account?{" "}
             <Link
               to="/login"
-              className="text-[#007aff] hover:text-blue-600 font-semibold transition-colors"
+              className="text-azure hover:text-blue-600 font-semibold transition-colors"
             >
               Sign in here
             </Link>
@@ -441,7 +430,7 @@ const Register: React.FC = () => {
         <div className="mt-4 text-center">
           <Link
             to="/"
-            className="text-sm text-slate-500 hover:text-slate-700 transition-colors inline-flex items-center gap-1"
+            className="text-sm text-body hover:text-body transition-colors inline-flex items-center gap-1"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to Home

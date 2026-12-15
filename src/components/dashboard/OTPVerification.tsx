@@ -32,24 +32,24 @@ export const OTPVerification: React.FC<OTPVerificationProps> = ({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="block text-sm font-medium text-teal-200/80 mb-1">
+        <label className="block text-sm font-medium text-white/80 mb-1">
           Enter OTP Code
         </label>
         <input
           type="text"
           value={otpCode}
           onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          className="w-full px-4 py-3 bg-white/5 border border-teal-500/30 rounded-lg text-white text-center text-2xl font-mono tracking-widest focus:outline-none focus:border-[#007aff] transition-colors"
+          className="w-full px-4 py-3 bg-white/5 border border-white/25 rounded-lg text-white text-center text-2xl font-mono tracking-widest focus:outline-none focus:border-azure transition-colors"
           placeholder="000000"
           maxLength={6}
           required
         />
-        <p className="text-xs text-teal-300/60 mt-2 text-center">
+        <p className="text-xs text-white/80 mt-2 text-center">
           OTP sent to {email}
         </p>
       </div>
 
-      <div className="flex items-center justify-between text-xs text-teal-300/60">
+      <div className="flex items-center justify-between text-xs text-white/80">
         <span>
           {Math.floor(otpTimer / 60)}:{String(otpTimer % 60).padStart(2, '0')} remaining
         </span>
@@ -57,7 +57,7 @@ export const OTPVerification: React.FC<OTPVerificationProps> = ({
           <button
             type="button"
             onClick={onResend}
-            className="text-[#007aff] hover:text-[#0055b3] font-medium"
+            className="text-azure hover:text-azure font-medium"
           >
             Resend OTP
           </button>
@@ -76,7 +76,7 @@ export const OTPVerification: React.FC<OTPVerificationProps> = ({
       <button
         type="submit"
         disabled={loading || otpCode.length !== 6}
-        className="w-full bg-linear-to-r from-[#007aff] to-teal-500 hover:from-teal-500 hover:to-[#007aff] text-white font-bold py-3 px-6 rounded-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full bg-linear-to-r from-brand to-brand hover:from-teal-500 hover:to-brand text-white font-bold py-3 px-6 rounded-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {loading ? "Verifying..." : "Verify OTP"}
       </button>
@@ -84,7 +84,7 @@ export const OTPVerification: React.FC<OTPVerificationProps> = ({
       <button
         type="button"
         onClick={onBack}
-        className="w-full text-sm text-teal-400 hover:text-teal-300 transition-colors"
+        className="w-full text-sm text-white/80 hover:text-white/80 transition-colors"
       >
         ← Back to Login
       </button>

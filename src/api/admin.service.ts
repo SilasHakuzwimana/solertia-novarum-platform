@@ -1,31 +1,19 @@
 import apiClient from "./client";
 
 export class AdminService {
-  private static getHeaders(token: string) {
-    return {
-      Authorization: `Bearer ${token}`,
-    };
-  }
-
-  
-  static async getStats(token: string): Promise<any> {
+  static async getStats(): Promise<any> {
     try {
-      const response = await apiClient.fetchWithTimeout("/api/stats/admin", {
-        headers: this.getHeaders(token),
-      });
+      const response = await apiClient.fetchWithTimeout("/api/stats/admin");
       return response;
     } catch (error) {
       return { status: 500, error: "Failed to fetch stats" };
     }
   }
 
-  static async getPartnerships(token: string): Promise<any> {
+  static async getPartnerships(): Promise<any> {
     try {
       const response = await apiClient.fetchWithTimeout(
-        "/api/partnerships/admin/all",
-        {
-          headers: this.getHeaders(token),
-        },
+        "/api/partnerships/admin/all"
       );
       return response;
     } catch (error) {
@@ -33,13 +21,10 @@ export class AdminService {
     }
   }
 
-  static async getApplications(token: string): Promise<any> {
+  static async getApplications(): Promise<any> {
     try {
       const response = await apiClient.fetchWithTimeout(
-        "/api/applications/admin/all",
-        {
-          headers: this.getHeaders(token),
-        },
+        "/api/applications/admin/all"
       );
       return response;
     } catch (error) {
@@ -47,70 +32,48 @@ export class AdminService {
     }
   }
 
-  static async deletePartnership(token: string, id: number): Promise<any> {
-    try {
-      const response = await apiClient.fetchWithTimeout(
-        `/api/partnerships/admin/${id}`,
-        {
-          method: "DELETE",
-          headers: this.getHeaders(token),
-        },
-      );
-      return response;
-    } catch (error) {
-      return { status: 500, error: "Failed to delete partnership" };
-    }
+  static getLeads(): Promise<any> {
+    return apiClient.fetchWithTimeout("/api/leads/admin/all");
   }
 
-  static async deleteApplication(token: string, id: number): Promise<any> {
-    try {
-      const response = await apiClient.fetchWithTimeout(`/api/applications/admin/${id}`, {
-        method: "DELETE",
-        headers: this.getHeaders(token),
-      });
-      return response;
-    } catch (error) {
-      return { status: 500, error: "Failed to delete application" };
-    }
+  /** Emails sent from the inbox. */
+  static getReplies(): Promise<any> {
+    return apiClient.fetchWithTimeout("/api/inbox/replies");
   }
 
-  static async updatePartnership(
-    token: string,
+  static sendReply(reply: object): Promise<any> {
+    return apiClient.fetchWithTimeout("/api/inbox/replies", {
+      method: "POST",
+      body: JSON.stringify(reply),
+    });
+  }
+
+  /** Prices, job openings or social links, as one document. */
+  static getSite(path: "prices" | "admin/jobs" | "social"): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/site/${path}`);
+  }
+
+  static saveSite(key: "prices" | "jobs" | "social", value: unknown): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/site/${key}`, {
+      method: "POST",
+      body: JSON.stringify({ value }),
+    });
+  }
+
+  static updateRecord(
+    resource: string,
     id: number,
-    data: any,
+    data: { status: string; notes: string },
   ): Promise<any> {
-    try {
-      const response = await apiClient.fetchWithTimeout(
-        `/api/partnerships/admin/${id}`,
-        {
-          method: "PUT",
-          headers: this.getHeaders(token),
-          body: JSON.stringify(data),
-        },
-      );
-      return response;
-    } catch (error) {
-      return { status: 500, error: "Failed to update partnership" };
-    }
+    return apiClient.fetchWithTimeout(`/api/${resource}/admin/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
   }
 
-  static async updateApplication(
-    token: string,
-    id: number,
-    data: any,
-  ): Promise<any> {
-    try {
-      const response = await apiClient.fetchWithTimeout(
-        `/api/applications/admin/${id}`,
-        {
-          method: "PUT",
-          headers: this.getHeaders(token),
-          body: JSON.stringify(data),
-        },
-      );
-      return response;
-    } catch (error) {
-      return { status: 500, error: "Failed to update application" };
-    }
+  static deleteRecord(resource: string, id: number): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/${resource}/admin/${id}`, {
+      method: "DELETE",
+    });
   }
 }

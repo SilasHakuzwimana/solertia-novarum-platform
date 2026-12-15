@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   FileText,
   FileSpreadsheet,
@@ -16,6 +16,7 @@ import {
   User,
 } from "lucide-react";
 import ReportingService from "../services/reporting.service";
+import { useEmail } from "./dashboard/useEmail";
 
 interface ReportingPanelProps {
   data: {
@@ -23,7 +24,6 @@ interface ReportingPanelProps {
     applications: any[];
   };
   onClose: () => void;
-  token: string;
   onRefresh?: () => void;
   isLoading?: boolean;
   adminEmail?: string;
@@ -34,7 +34,6 @@ type ExportFormat = "pdf" | "excel" | "csv" | "word";
 const ReportingPanel: React.FC<ReportingPanelProps> = ({
   data,
   onClose,
-  token,
   onRefresh,
   isLoading = false,
   adminEmail = "",
@@ -57,7 +56,8 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
 
   // Email state
   const [showEmail, setShowEmail] = useState(false);
-  const [emailTo, setEmailTo] = useState("");
+  const recipient = useEmail();
+  const emailTo = recipient.value;
   const [emailSubject, setEmailSubject] = useState("");
   const [emailMessage, setEmailMessage] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -221,15 +221,7 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
   };
 
   const handleSendEmail = async () => {
-    if (!emailTo) {
-      setEmailError("Please enter a recipient email address.");
-      return;
-    }
-
-    if (!emailTo.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
-      setEmailError("Please enter a valid email address.");
-      return;
-    }
+    if (!recipient.check()) return;
 
     setSendingEmail(true);
     setEmailError(null);
@@ -339,17 +331,33 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
           title: "Combined Report - Partnerships & Applications",
           filename: `Combined Report_${dateRange.start}_${dateRange.end}`,
           columns: [
-            "Type",
-            ...columns.partnerships.filter((col) => col !== "id"),
+            "type",
+            "name",
+            "organization",
+            "email",
+            "details",
+            "status",
+            "created_at",
           ],
+          // The two record types have different fields, so map them to shared ones
           data: [
             ...filteredPartnerships.map((p) => ({
-              Type: "Partnership",
-              ...p,
+              type: "Project request",
+              name: p.contact_name,
+              organization: p.company_name,
+              email: p.email,
+              details: p.project_scope,
+              status: p.status,
+              created_at: p.created_at,
             })),
             ...filteredApplications.map((a) => ({
-              Type: "Application",
-              ...a,
+              type: "Application",
+              name: a.full_name,
+              organization: a.institution,
+              email: a.email,
+              details: a.track_id,
+              status: a.status,
+              created_at: a.created_at,
             })),
           ],
           dateRange,
@@ -361,16 +369,15 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           to: emailTo,
           subject:
             emailSubject ||
-            `📊 Solvertia Novarum Report - ${new Date().toISOString().split("T")[0]}`,
+            `📊 Solertia Novarum Report - ${new Date().toISOString().split("T")[0]}`,
           message:
             emailMessage ||
-            "Please find the attached report from the Solvertia Novarum Admin Dashboard.",
+            "Please find the attached report from the Solertia Novarum Admin Dashboard.",
           reportData: reportData,
           format: selectedFormat,
         }),
@@ -380,7 +387,7 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
 
       if (result.success) {
         setEmailSuccess(`✅ Report sent successfully to ${emailTo}`);
-        setEmailTo("");
+        recipient.set("");
         setEmailSubject("");
         setEmailMessage("");
         setTimeout(() => setEmailSuccess(null), 5000);
@@ -454,6 +461,28 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
     };
   };
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus();
+    return () => before?.focus();
+  }, []);
+  const keepFocusInside = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") return onClose();
+    if (e.key !== "Tab") return;
+    const items = dialogRef.current!.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), input, textarea",
+    );
+    const last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === items[0] || document.activeElement === dialogRef.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      items[0].focus();
+    }
+  };
+
   const totals = getTotalRecords();
   const totalRecords =
     (data.partnerships?.length || 0) + (data.applications?.length || 0);
@@ -461,20 +490,28 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-title"
+        onKeyDown={keepFocusInside}
+        className="outline-none bg-page rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
+      >
         {/* Header */}
-        <div className="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between z-10">
-          <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-[#007aff]" />
-            Generate {reportType} Report
-          </h3>
+        <div className="sticky top-0 bg-page border-b border-line px-6 py-4 flex items-center justify-between z-10">
+          <h2 id="report-title" className="text-lg font-bold text-ink flex items-center gap-2">
+            <FileText className="w-5 h-5 text-azure" />
+            {reportType === "Both" ? "Generate Combined Report" : `Generate ${reportType} Report`}
+          </h2>
           <div className="flex items-center gap-2">
             {onRefresh && (
               <button
                 onClick={onRefresh}
                 disabled={isLoading}
-                className="p-2 text-teal-600 hover:bg-teal-50 rounded-lg transition-colors disabled:opacity-50"
-                title="Refresh data"
+                className="p-3.5 text-teal-600 hover:bg-teal-50 rounded-lg transition-colors disabled:opacity-50"
+                aria-label="Refresh data"
               >
                 <RefreshCw
                   className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`}
@@ -483,9 +520,10 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
             )}
             <button
               onClick={onClose}
-              className="p-1 hover:bg-slate-100 rounded-lg transition-colors"
+              aria-label="Close"
+              className="p-3 hover:bg-mist rounded-lg transition-colors"
             >
-              <X className="w-5 h-5 text-slate-500" />
+              <X className="w-5 h-5 text-body" />
             </button>
           </div>
         </div>
@@ -513,10 +551,10 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
 
           {/* Report Type Selection */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
+            <p className="block text-sm font-medium text-body mb-2">
               Report Type
-            </label>
-            <div className="grid grid-cols-3 gap-3 text-slate-950">
+            </p>
+            <div className="grid grid-cols-3 gap-3 text-ink">
               {[
                 { id: "Partnerships", label: "Partnerships", icon: Briefcase },
                 { id: "Applications", label: "Applications", icon: Users },
@@ -527,15 +565,16 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
                 return (
                   <button
                     key={type.id}
+                    aria-pressed={isActive}
                     onClick={() => setReportType(type.id as any)}
                     className={`p-3 rounded-lg border-2 transition-all duration-200 flex flex-col items-center gap-2 ${
                       isActive
-                        ? "border-[#007aff] bg-[#007aff]/5 text-[#007aff] shadow-sm"
-                        : "border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                        ? "border-azure bg-brand/5 text-azure shadow-sm"
+                        : "border-line hover:border-line text-body hover:text-ink hover:bg-mist"
                     }`}
                   >
                     <Icon
-                      className={`w-5 h-5 ${isActive ? "text-[#007aff]" : "text-slate-500"}`}
+                      className={`w-5 h-5 ${isActive ? "text-azure" : "text-body"}`}
                     />
                     <span className="text-sm font-medium">{type.label}</span>
                   </button>
@@ -545,40 +584,40 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
           </div>
 
           {/* Date Range */}
-          <div className="grid grid-cols-2 gap-4 text-slate-950">
+          <div className="grid grid-cols-2 gap-4 text-ink">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="report-start" className="block text-sm font-medium text-body mb-1">
                 Start Date
               </label>
-              <input
+              <input id="report-start"
                 type="date"
                 value={dateRange.start}
                 onChange={(e) =>
                   setDateRange({ ...dateRange, start: e.target.value })
                 }
-                className="w-full px-3 py-2 text-slate-950 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#007aff] focus:ring-2 focus:ring-[#007aff]/20 text-sm transition-all duration-200"
+                className="w-full px-3 py-2 text-ink bg-page border border-line rounded-lg focus:outline-none focus:border-azure focus:ring-2 focus:ring-azure/20 text-sm transition-all duration-200"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="report-end" className="block text-sm font-medium text-body mb-1">
                 End Date
               </label>
-              <input
+              <input id="report-end"
                 type="date"
                 value={dateRange.end}
                 onChange={(e) =>
                   setDateRange({ ...dateRange, end: e.target.value })
                 }
-                className="w-full px-3 py-2 text-slate-950 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#007aff] focus:ring-2 focus:ring-[#007aff]/20 text-sm transition-all duration-200"
+                className="w-full px-3 py-2 text-ink bg-page border border-line rounded-lg focus:outline-none focus:border-azure focus:ring-2 focus:ring-azure/20 text-sm transition-all duration-200"
               />
             </div>
           </div>
 
           {/* Format Selection */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
+            <p className="block text-sm font-medium text-body mb-2">
               Export Format
-            </label>
+            </p>
             <div className="grid grid-cols-4 gap-3">
               {(["pdf", "excel", "csv", "word"] as ExportFormat[]).map(
                 (format) => {
@@ -589,19 +628,19 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
                       onClick={() => setSelectedFormat(format)}
                       className={`p-3 rounded-lg border-2 transition-all duration-200 flex flex-col items-center gap-2 ${
                         isActive
-                          ? "border-[#007aff] bg-[#007aff]/5 text-[#007aff] shadow-sm"
-                          : "border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                          ? "border-azure bg-brand/5 text-azure shadow-sm"
+                          : "border-line hover:border-line text-body hover:text-ink hover:bg-mist"
                       }`}
                     >
                       <span
                         className={
-                          isActive ? "text-[#007aff]" : "text-slate-500"
+                          isActive ? "text-azure" : "text-body"
                         }
                       >
                         {getFormatIcon(format)}
                       </span>
                       <span
-                        className={`text-sm font-medium uppercase ${isActive ? "text-[#007aff]" : "text-slate-600"}`}
+                        className={`text-sm font-medium uppercase ${isActive ? "text-azure" : "text-body"}`}
                       >
                         {format}
                       </span>
@@ -614,12 +653,12 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
 
           {/* Options */}
           <div className="flex flex-wrap items-center gap-4">
-            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+            <label className="flex items-center gap-2 text-sm text-body cursor-pointer">
               <input
                 type="checkbox"
                 checked={includeMetadata}
                 onChange={(e) => setIncludeMetadata(e.target.checked)}
-                className="w-4 h-4 text-[#007aff] focus:ring-[#007aff] border-slate-300 rounded bg-white"
+                className="w-4 h-4 text-azure focus:ring-azure border-line rounded bg-page"
               />
               <span>Include metadata</span>
             </label>
@@ -644,20 +683,18 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
                 <span className="font-medium">Send Report via Email</span>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
+                <label htmlFor="report-to" className="block text-sm font-medium text-body mb-1">
                   To Email *
                 </label>
                 <div className="flex gap-2">
-                  <input
-                    type="email"
-                    value={emailTo}
-                    onChange={(e) => setEmailTo(e.target.value)}
+                  <input id="report-to"
+                    {...recipient.field}
                     placeholder="recipient@example.com"
-                    className="flex-1 px-3 py-2 text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#007aff] focus:ring-2 focus:ring-[#007aff]/20 text-sm transition-all duration-200"
+                    className="flex-1 px-3 py-2 text-ink bg-page border border-line rounded-lg focus:outline-none focus:border-azure focus:ring-2 focus:ring-azure/20 text-sm transition-all duration-200"
                   />
                   {adminEmail && (
                     <button
-                      onClick={() => setEmailTo(adminEmail)}
+                      onClick={() => recipient.set(adminEmail)}
                       className="px-3 py-2 bg-teal-500/10 text-teal-600 hover:bg-teal-500/20 rounded-lg transition-colors text-sm whitespace-nowrap font-medium"
                       title="Use admin email"
                     >
@@ -666,29 +703,30 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
                     </button>
                   )}
                 </div>
+                {recipient.note("text-red-700")}
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
+                <label htmlFor="report-subject" className="block text-sm font-medium text-body mb-1">
                   Subject
                 </label>
-                <input
+                <input id="report-subject"
                   type="text"
                   value={emailSubject}
                   onChange={(e) => setEmailSubject(e.target.value)}
-                  placeholder={`📊 Solvertia Novarum Report - ${new Date().toISOString().split("T")[0]}`}
-                  className="w-full px-3 py-2 text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#007aff] focus:ring-2 focus:ring-[#007aff]/20 text-sm transition-all duration-200"
+                  placeholder={`📊 Solertia Novarum Report - ${new Date().toISOString().split("T")[0]}`}
+                  className="w-full px-3 py-2 text-ink bg-page border border-line rounded-lg focus:outline-none focus:border-azure focus:ring-2 focus:ring-azure/20 text-sm transition-all duration-200"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
+                <label htmlFor="report-message" className="block text-sm font-medium text-body mb-1">
                   Message
                 </label>
-                <textarea
+                <textarea id="report-message"
                   value={emailMessage}
                   onChange={(e) => setEmailMessage(e.target.value)}
-                  placeholder="Please find the attached report from the Solvertia Novarum Admin Dashboard."
+                  placeholder="Please find the attached report from the Solertia Novarum Admin Dashboard."
                   rows={2}
-                  className="w-full px-3 py-2 text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#007aff] focus:ring-2 focus:ring-[#007aff]/20 text-sm resize-none transition-all duration-200"
+                  className="w-full px-3 py-2 text-ink bg-page border border-line rounded-lg focus:outline-none focus:border-azure focus:ring-2 focus:ring-azure/20 text-sm resize-none transition-all duration-200"
                 />
               </div>
               {emailError && (
@@ -709,7 +747,7 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
                 className={`w-full font-medium py-2 px-4 rounded-lg transition-all duration-300 flex items-center justify-center gap-2 ${
                   sendingEmail || !hasData
                     ? "bg-gray-200 text-gray-500 cursor-not-allowed"
-                    : "bg-linear-to-r from-blue-500 to-teal-500 hover:from-blue-600 hover:to-teal-600 text-white shadow-md hover:shadow-lg"
+                    : "bg-brand hover:bg-brand-deep text-white shadow-md hover:shadow-lg"
                 }`}
               >
                 {sendingEmail ? (
@@ -728,30 +766,30 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
           )}
 
           {/* Summary */}
-          <div className="bg-slate-50 rounded-lg p-4 space-y-2 border border-slate-100">
-            <p className="text-sm font-medium text-slate-700">Report Summary</p>
+          <div className="bg-mist rounded-lg p-4 space-y-2 border border-line">
+            <p className="text-sm font-medium text-body">Report Summary</p>
             <div className="grid grid-cols-2 gap-2 text-sm">
-              <div className="text-slate-600">
+              <div className="text-body">
                 Partnerships:{" "}
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-ink">
                   {totals.partnerships}
                 </span>
               </div>
-              <div className="text-slate-600">
+              <div className="text-body">
                 Applications:{" "}
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-ink">
                   {totals.applications}
                 </span>
               </div>
-              <div className="text-slate-600">
+              <div className="text-body">
                 Date Range:{" "}
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-ink">
                   {dateRange.start} to {dateRange.end}
                 </span>
               </div>
-              <div className="text-slate-600">
+              <div className="text-body">
                 Format:{" "}
-                <span className="font-semibold text-slate-900 uppercase">
+                <span className="font-semibold text-ink uppercase">
                   {selectedFormat}
                 </span>
               </div>
@@ -781,7 +819,7 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
               className={`flex-1 font-medium py-2.5 px-4 rounded-lg transition-all duration-300 flex items-center justify-center gap-2 ${
                 loading || !hasData
                   ? "bg-gray-200 text-gray-500 cursor-not-allowed"
-                  : "bg-linear-to-r from-[#007aff] to-teal-500 hover:from-teal-500 hover:to-[#007aff] text-white shadow-md hover:shadow-lg"
+                  : "bg-brand hover:bg-brand-deep text-white shadow-md hover:shadow-lg"
               }`}
             >
               {loading ? (
@@ -796,10 +834,10 @@ const ReportingPanel: React.FC<ReportingPanelProps> = ({
                 </>
               )}
             </button>
-            <div className=" text-slate-950  hover:bg-slate-50 hover:text-slate-900 transition-colors font-medium">
+            <div className=" text-ink  hover:bg-mist hover:text-ink transition-colors font-medium">
               <button
                 onClick={onClose}
-                className="px-6 py-2.5 border border-slate-200 rounded-lg"
+                className="px-6 py-2.5 border border-line rounded-lg"
               >
                 Cancel
               </button>

@@ -1,31 +1,24 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { X, LayoutDashboard, Handshake, FileText, Plus } from "lucide-react";
+import { Globe, Inbox as InboxIcon, LayoutDashboard } from "lucide-react";
 import { DashboardHeader } from "./dashboard/DashboardHeader";
 import { AuthScreen } from "./dashboard/AuthScreen";
+import { Inbox } from "./dashboard/Inbox";
+import { WebsiteSettings } from "./dashboard/WebsiteSettings";
 import { StatsCards } from "./dashboard/StatsCards";
-import { RecentActivity } from "./dashboard/RecentActivity";
-import { DataTable } from "./dashboard/DataTable";
-import ReportingPanel from "./ReportingPanel";
 import { AuthService } from "../api/auth.service";
 import { AdminService } from "../api/admin.service";
-import {
-  Partnership,
-  Application,
-  DashboardStats,
-  RegisterData,
-} from "../types";
-import ReplyModal from "./dashboard/ReplyModal";
-import ConfirmationModal from "./dashboard/ConfirmationModal";
+import type { Partnership, Application, DashboardStats, Lead, LoginStep, Reply } from "../types";
 import AnnouncementEditor from "./dashboard/AnnouncementEditor";
-import { useAnnouncement } from "../api";
-import { LoginStep } from "../types";
 
-// Tab definitions
+// Pulls in the PDF and Excel libraries, so it loads on demand
+const ReportingPanel = React.lazy(() => import("./ReportingPanel"));
+
 const TABS = [
-  { key: "overview" as const, label: "Overview", icon: LayoutDashboard },
-  { key: "partnerships" as const, label: "Partnerships", icon: Handshake },
-  { key: "applications" as const, label: "Applications", icon: FileText },
+  { key: "inbox" as const, label: "Inbox", icon: InboxIcon },
+  { key: "overview" as const, label: "Overview and announcement", icon: LayoutDashboard },
+  { key: "site" as const, label: "Website", icon: Globe },
 ];
+const REFRESH_MS = 60_000;
 
 const AdminDashboard: React.FC = () => {
   // ==============================================
@@ -37,40 +30,19 @@ const AdminDashboard: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // ==============================================
-  // REPLY STATE
-  // ==============================================
-  const [showReplyModal, setShowReplyModal] = useState(false);
-  const [replyRecipient, setReplyRecipient] = useState<any>(null);
-
-  // ==============================================
   // DASHBOARD DATA
   // ==============================================
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [partnerships, setPartnerships] = useState<Partnership[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [replies, setReplies] = useState<Reply[]>([]);
 
   // ==============================================
   // UI STATE
   // ==============================================
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "partnerships" | "applications"
-  >("overview");
-  const [selectedItem, setSelectedItem] = useState<
-    Partnership | Application | null
-  >(null);
-  const {
-    announcement,
-    fetchAnnouncement,
-    updateAnnouncement,
-    deleteAnnouncement,
-  } = useAnnouncement();
-
-  const [showDetailModal, setShowDetailModal] = useState(false);
+  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]["key"]>("inbox");
   const [showReporting, setShowReporting] = useState(false);
-  const [announcementLoading, setAnnouncementLoading] = useState(false);
-  const [announcementError, setAnnouncementError] = useState<string | null>(
-    null,
-  );
 
   // ==============================================
   // LOGIN STATE
@@ -88,72 +60,14 @@ const AdminDashboard: React.FC = () => {
   const [resetToken, setResetToken] = useState<string>("");
   const [resetEmail, setResetEmail] = useState<string>("");
 
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [deleteType, setDeleteType] = useState<
-    "partnership" | "application" | null
-  >(null);
-
-  //==========
-  // REGISTER
-  //==========
-  const [registerError, setRegisterError] = useState("");
-  const [registerSuccess, setRegisterSuccess] = useState("");
-
-  const handleRegister = async (data: RegisterData) => {
-    setRegisterError("");
-    setRegisterSuccess("");
-    setLoading(true);
-
-    try {
-      const username = data.full_name;
-      const response = await AuthService.register({
-        full_name: data.full_name,
-        username: username,
-        email: data.email,
-        phone_number: data.phone_number,
-        password: data.password,
-        confirm_password: data.confirm_password || data.password,
-      });
-
-      if (response.success) {
-        setRegisterSuccess(
-          "Registration successful! Please check your email for verification OTP.",
-        );
-        setTimeout(() => {
-          setLoginStep("verify-email");
-          setLoginEmail(data.email);
-        }, 3000);
-      } else {
-        setRegisterError(response.error || "Registration failed");
-      }
-    } catch (error) {
-      console.error("Registration error:", error);
-      setRegisterError("Network error. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
   // ==============================================
   // LIFECYCLE EFFECTS
   // ==============================================
 
-  // Check authentication on mount
+  // The session is in a cookie that scripts cannot read, so the server says who is signed in
   useEffect(() => {
-    const savedAuth = localStorage.getItem("adminAuth");
-    if (savedAuth) {
-      try {
-        const parsedAuth = JSON.parse(savedAuth);
-        setAuth(parsedAuth);
-        checkAuth(parsedAuth.token);
-      } catch (e) {
-        localStorage.removeItem("adminAuth");
-        setLoading(false);
-      }
-    } else {
-      setLoading(false);
-    }
+    localStorage.removeItem("adminAuth"); // left by earlier versions
+    void checkAuth();
   }, []);
 
   useEffect(() => {
@@ -186,24 +100,21 @@ const AdminDashboard: React.FC = () => {
   // AUTH HANDLERS
   // ==============================================
 
-  const checkAuth = async (token: string) => {
+  const checkAuth = async () => {
     try {
-      const response = await AuthService.checkSession(token);
+      const response = await AuthService.checkSession();
       if (
-        response.data?.status === 200 &&
-        response.data &&
-        response.data.success
+response.status === 200 && response.data?.success
       ) {
+        setAuth({ user: response.data.user });
         setIsAuthenticated(true);
-        await fetchDashboardData(token);
+        await fetchDashboardData();
       } else {
-        localStorage.removeItem("adminAuth");
         setAuth(null);
         setIsAuthenticated(false);
       }
     } catch (error) {
       console.error("Auth check failed:", error);
-      localStorage.removeItem("adminAuth");
       setAuth(null);
       setIsAuthenticated(false);
     } finally {
@@ -252,14 +163,12 @@ const AdminDashboard: React.FC = () => {
       const response = await AuthService.verifyOTP(email, otp, loginToken);
       if (response.status === 200 && response.data?.success) {
         const authData = {
-          token: response.data.token,
           user: response.data.user,
         };
         setAuth(authData);
-        localStorage.setItem("adminAuth", JSON.stringify(authData));
         setIsAuthenticated(true);
         setLoginStep("login");
-        await fetchDashboardData(response.data.token);
+        await fetchDashboardData();
       } else {
         setOtpError(response.data?.error || "Invalid OTP");
       }
@@ -274,7 +183,7 @@ const AdminDashboard: React.FC = () => {
     setLoading(true);
     setOtpError("");
     try {
-      const response = await AuthService.resendOTP(email);
+      const response = await AuthService.resendOTP(email, loginToken);
       if (response.status === 200 && response.data?.success) {
         setLoginToken(response.data.loginToken);
         setOtpTimer(response.data.expiresIn || 600);
@@ -317,12 +226,8 @@ const AdminDashboard: React.FC = () => {
         setResetError("");
       } else {
         setResetError(response.data?.error || "Failed to send reset email");
+        throw new Error(response.error || "Failed to send reset email");
       }
-    } catch (error: any) {
-      console.error("❌ AdminDashboard - Reset request error:", error);
-      setResetError(
-        error.response?.data?.error || "Network error. Please try again.",
-      );
     } finally {
       setLoading(false);
     }
@@ -393,14 +298,13 @@ const AdminDashboard: React.FC = () => {
   };
 
   const handleLogout = async () => {
-    if (auth?.token) {
+    if (auth) {
       try {
-        await AuthService.logout(auth.token);
+        await AuthService.logout();
       } catch (error) {
         console.error("Logout error:", error);
       }
     }
-    localStorage.removeItem("adminAuth");
     localStorage.removeItem("resetToken");
     localStorage.removeItem("resetEmail");
     localStorage.removeItem("resetExpires");
@@ -409,6 +313,8 @@ const AdminDashboard: React.FC = () => {
     setStats(null);
     setPartnerships([]);
     setApplications([]);
+    setLeads([]);
+    setReplies([]);
     setLoginStep("login");
   };
 
@@ -432,13 +338,30 @@ const AdminDashboard: React.FC = () => {
   // DASHBOARD DATA HANDLERS
   // ==============================================
 
-  const fetchDashboardData = async (token: string) => {
+  const fetchDashboardData = async () => {
     try {
-      const [statsRes, partnershipsRes, applicationsRes] = await Promise.all([
-        AdminService.getStats(token),
-        AdminService.getPartnerships(token),
-        AdminService.getApplications(token),
+      const [statsRes, partnershipsRes, applicationsRes, leadsRes, repliesRes] = await Promise.all([
+        AdminService.getStats(),
+        AdminService.getPartnerships(),
+        AdminService.getApplications(),
+        AdminService.getLeads(),
+        AdminService.getReplies(),
       ]);
+
+      const results = [statsRes, partnershipsRes, applicationsRes, leadsRes, repliesRes];
+      if (results.some((r) => r.status === 401)) {
+        setAuth(null);
+        setIsAuthenticated(false);
+        setLoginError("Your session has expired. Please sign in again.");
+        return;
+      }
+      setError(
+        results.every((r) => r.status === 200)
+          ? null
+          : "Some data could not be loaded. Use refresh to try again.",
+      );
+      if (leadsRes.data?.success) setLeads(leadsRes.data.data);
+      if (repliesRes.data?.success) setReplies(repliesRes.data.data);
 
       if (statsRes.status === 200 && statsRes.data?.success) {
         setStats(statsRes.data.data);
@@ -456,128 +379,21 @@ const AdminDashboard: React.FC = () => {
   };
 
   const refreshData = async () => {
-    if (auth?.token) {
+    if (auth) {
       setLoading(true);
-      await fetchDashboardData(auth.token);
+      await fetchDashboardData();
       setLoading(false);
     }
   };
 
-  // ==============================================
-  // REPLY HANDLERS
-  // ==============================================
-
-  const handleReply = (item: any) => {
-    const isPartnership = "company_name" in item;
-    setReplyRecipient({
-      email: item.email,
-      name: isPartnership ? item.contact_name : item.full_name,
-      type: isPartnership ? "partnership" : "application",
-      company: isPartnership ? item.company_name : undefined,
-      track: !isPartnership ? item.track_id : undefined,
-    });
-    setShowReplyModal(true);
-  };
-
-  // ==============================================
-  // DELETE HANDLERS
-  // ==============================================
-
-  const handleDeletePartnership = async (id: number) => {
-    setDeleteTargetId(id);
-    setDeleteType("partnership");
-    setShowDeleteModal(true);
-  };
-
-  const handleDeleteApplication = async (id: number) => {
-    setDeleteTargetId(id);
-    setDeleteType("application");
-    setShowDeleteModal(true);
-  };
-
-  const confirmDelete = async () => {
-    if (deleteTargetId === null || deleteType === null) return;
-
-    setIsDeleting(true);
-    try {
-      let response;
-      if (deleteType === "partnership") {
-        response = await AdminService.deletePartnership(
-          auth.token,
-          deleteTargetId,
-        );
-        if (response.status === 200) {
-          setPartnerships(partnerships.filter((p) => p.id !== deleteTargetId));
-          setStats((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  total: {
-                    ...prev.total,
-                    partnerships: prev.total.partnerships - 1,
-                  },
-                }
-              : null,
-          );
-        }
-      } else {
-        response = await AdminService.deleteApplication(
-          auth.token,
-          deleteTargetId,
-        );
-        if (response.status === 200) {
-          setApplications(applications.filter((a) => a.id !== deleteTargetId));
-          setStats((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  total: {
-                    ...prev.total,
-                    applications: prev.total.applications - 1,
-                  },
-                }
-              : null,
-          );
-        }
-      }
-
-      if (response?.status === 200) {
-        // Close modal on success
-        setShowDeleteModal(false);
-        setDeleteTargetId(null);
-        setDeleteType(null);
-
-        // Optional: Show success toast here
-        // toast.success(`${deleteType === "partnership" ? "Partnership" : "Application"} deleted successfully`);
-      } else {
-        alert(response?.data?.error || `Failed to delete ${deleteType}`);
-      }
-    } catch (error) {
-      alert("Network error. Please try again.");
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
-  const refreshAnnouncement = useCallback(async () => {
-    if (auth?.token) {
-      setAnnouncementLoading(true);
-      setAnnouncementError(null);
-      try {
-        await fetchAnnouncement(auth.token);
-      } catch (err) {
-        setAnnouncementError("Failed to load announcement");
-      } finally {
-        setAnnouncementLoading(false);
-      }
-    }
-  }, [fetchAnnouncement, auth?.token]);
-
+  // New enquiries appear by themselves while the dashboard is open and visible
   useEffect(() => {
-    if (isAuthenticated && auth?.token) {
-      refreshAnnouncement();
-    }
-  }, [isAuthenticated, auth?.token]);
+    if (!isAuthenticated || !auth) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void fetchDashboardData();
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, auth]);
 
   // ==============================================
   // RENDER - AUTH SCREEN (Not Authenticated)
@@ -603,10 +419,7 @@ const AdminDashboard: React.FC = () => {
         onResetPassword={handleResetPassword}
         onBackToLogin={handleBackToLogin}
         onGoToForgotPassword={handleGoToForgotPassword}
-        onRegister={handleRegister}
-        registerError={registerError}
-        registerSuccess={registerSuccess}
-      />
+              />
     );
   }
 
@@ -615,322 +428,68 @@ const AdminDashboard: React.FC = () => {
   // ==============================================
 
   return (
-    <div className="min-h-screen bg-[#f0f6f5]">
-      {/* Dashboard Header */}
+    <div className="min-h-screen bg-mist text-ink">
       <DashboardHeader
-        username={auth?.user?.username || "Admin"}
+        username={auth?.user?.email || auth?.user?.username || "Admin"}
         onRefresh={refreshData}
         onLogout={handleLogout}
         onReports={() => setShowReporting(true)}
         loading={loading}
       />
 
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Announcement Editor */}
-        <div className="mb-8">
-          <AnnouncementEditor
-            token={auth?.token || ""}
-            onUpdate={refreshData}
-          />
-        </div>
+      <main className="mx-auto max-w-[90rem] px-4 py-5 sm:px-6">
+        <nav aria-label="Dashboard" className="mb-4 flex gap-5 overflow-x-auto border-b border-line">
+          {TABS.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveTab(key)}
+              aria-current={activeTab === key ? "page" : undefined}
+              className="inline-flex min-h-12 shrink-0 items-center gap-2 border-b-3 border-transparent font-semibold text-body hover:text-ink aria-[current=page]:border-spark aria-[current=page]:text-ink"
+            >
+              <Icon className="size-5" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </nav>
 
-        {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-teal-500"></div>
-          </div>
-        ) : error ? (
-          <div className="bg-red-500/10 border border-red-500/30 text-red-600 p-6 rounded-xl">
+        {error && (
+          <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 font-semibold text-red-800">
             {error}
-          </div>
-        ) : (
-          <>
-            {/* ============================================== */}
-            {/* TABS NAVIGATION */}
-            {/* ============================================== */}
-            <div className="flex flex-wrap p-8 text-slate-950 gap-2 mt-8 mb-8 border-b border-teal-500/20">
-              {TABS.map(({ key, label, icon: Icon }) => {
-                const count =
-                  key === "partnerships"
-                    ? partnerships.length
-                    : key === "applications"
-                      ? applications.length
-                      : null;
-                return (
-                  <button
-                    key={key}
-                    onClick={() => setActiveTab(key)}
-                    className={`px-4 sm:px-6 py-3 text-sm font-medium transition-colors relative flex items-center gap-2 ${
-                      activeTab === key
-                        ? "text-[#007aff] border-b-2 border-[#007aff] bg-blue-50 rounded-lg"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
-                    }`}
-                  >
-                    <Icon
-                      className={`w-5 h-5 ${
-                        activeTab === key ? "text-[#007aff]" : "text-slate-500"
-                      }`}
-                    />
-                    <span>{label}</span>
-                    {count !== null && (
-                      <span
-                        className={`ml-1 px-2 py-0.5 rounded-full text-xs ${
-                          activeTab === key
-                            ? "bg-[#007aff] text-white"
-                            : "bg-slate-100 text-slate-600"
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* ============================================== */}
-            {/* OVERVIEW TAB CONTENT */}
-            {/* ============================================== */}
-            {activeTab === "overview" && stats && (
-              <div className="space-y-6">
-                {/* Stats Cards */}
-                <StatsCards stats={stats} />
-
-                {/* Recent Activity */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <RecentActivity
-                    type="partnerships"
-                    items={stats.recent.partnerships}
-                    title="Recent Partnerships"
-                    onViewAll={() => setActiveTab("partnerships")}
-                  />
-                  <RecentActivity
-                    type="applications"
-                    items={stats.recent.applications}
-                    title="Recent Applications"
-                    onViewAll={() => setActiveTab("applications")}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* ============================================== */}
-            {/* PARTNERSHIPS TAB CONTENT */}
-            {/* ============================================== */}
-            {activeTab === "partnerships" && (
-              <div className="bg-white rounded-xl shadow-sm p-4 sm:p-6">
-                <DataTable
-                  data={partnerships}
-                  showRowNumbers={true}
-                  showReply={true}
-                  onReply={handleReply}
-                  columns={[
-                    { key: "company_name", label: "Company" },
-                    { key: "contact_name", label: "Contact" },
-                    { key: "email", label: "Email" },
-                    {
-                      key: "selected_services",
-                      label: "Services",
-                      render: (v) =>
-                        v?.slice(0, 2).join(", ") +
-                        (v?.length > 2 ? ` +${v.length - 2}` : ""),
-                    },
-                    {
-                      key: "created_at",
-                      label: "Date",
-                      render: (v) => new Date(v).toLocaleDateString(),
-                    },
-                  ]}
-                  searchFields={["company_name", "contact_name", "email"]}
-                  searchPlaceholder="Search partnerships..."
-                  onView={(item) => {
-                    setSelectedItem(item);
-                    setShowDetailModal(true);
-                  }}
-                  onDelete={handleDeletePartnership}
-                  onRefresh={refreshData}
-                  loading={loading}
-                  emptyMessage="No partnerships found"
-                />
-              </div>
-            )}
-
-            {/* ============================================== */}
-            {/* APPLICATIONS TAB CONTENT */}
-            {/* ============================================== */}
-            {activeTab === "applications" && (
-              <div className="bg-white rounded-xl shadow-sm p-4 sm:p-6">
-                <DataTable
-                  data={applications}
-                  showRowNumbers={true}
-                  showReply={true}
-                  onReply={handleReply}
-                  columns={[
-                    { key: "full_name", label: "Name" },
-                    { key: "email", label: "Email" },
-                    {
-                      key: "track_id",
-                      label: "Track",
-                      render: (v) => (
-                        <span className="px-2 py-1 bg-teal-500/10 text-teal-700 rounded-full text-xs font-medium">
-                          {v?.toUpperCase()}
-                        </span>
-                      ),
-                    },
-                    { key: "institution", label: "Institution" },
-                    {
-                      key: "created_at",
-                      label: "Date",
-                      render: (v) => new Date(v).toLocaleDateString(),
-                    },
-                  ]}
-                  searchFields={["full_name", "email", "institution"]}
-                  searchPlaceholder="Search applications..."
-                  onView={(item) => {
-                    setSelectedItem(item);
-                    setShowDetailModal(true);
-                  }}
-                  onDelete={handleDeleteApplication}
-                  onRefresh={refreshData}
-                  loading={loading}
-                  emptyMessage="No applications found"
-                />
-              </div>
-            )}
-
-            <ConfirmationModal
-              isOpen={showDeleteModal}
-              onClose={() => {
-                setShowDeleteModal(false);
-                setDeleteTargetId(null);
-                setDeleteType(null);
-              }}
-              onConfirm={confirmDelete}
-              title={
-                deleteType === "partnership"
-                  ? "Delete Partnership"
-                  : "Delete Application"
-              }
-              message={
-                deleteType === "partnership"
-                  ? "Are you sure you want to delete this partnership? This action will remove all associated data and cannot be undone."
-                  : "Are you sure you want to delete this application? This action will remove all associated data and cannot be undone."
-              }
-              confirmText={
-                deleteType === "partnership"
-                  ? "Delete Partnership"
-                  : "Delete Application"
-              }
-              loading={isDeleting}
-              danger={true}
-            />
-          </>
+          </p>
         )}
-      </div>
 
-      {/* ============================================== */}
-      {/* REPLY MODAL */}
-      {/* ============================================== */}
-      {showReplyModal && replyRecipient && (
-        <ReplyModal
-          isOpen={showReplyModal}
-          onClose={() => {
-            setShowReplyModal(false);
-            setReplyRecipient(null);
-          }}
-          recipient={replyRecipient}
-          token={auth?.token}
-          onSuccess={() => {
-            console.log("Reply sent successfully");
-          }}
-        />
-      )}
-
-      {/* ============================================== */}
-      {/* DETAIL MODAL */}
-      {/* ============================================== */}
-      {showDetailModal && selectedItem && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            {/* Modal Header */}
-            <div className="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-900">
-                {"company_name" in selectedItem
-                  ? "Partnership Details"
-                  : "Application Details"}
-              </h3>
-              <button
-                onClick={() => {
-                  setShowDetailModal(false);
-                  setSelectedItem(null);
-                }}
-                className="p-1 hover:bg-slate-100 rounded-lg transition-colors"
-              >
-                <X className="w-5 h-5 text-slate-500" />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="px-6 py-4 space-y-4">
-              {Object.entries(selectedItem).map(([key, value]) => {
-                if (
-                  key === "id" ||
-                  key === "selected_services" ||
-                  key === "created_at" ||
-                  key === "updated_at"
-                )
-                  return null;
-                return (
-                  <div key={key}>
-                    <label className="text-xs font-medium text-slate-500 uppercase">
-                      {key.replace(/_/g, " ")}
-                    </label>
-                    <p className="text-slate-900 font-medium">
-                      {Array.isArray(value)
-                        ? value.join(", ")
-                        : value || "Not specified"}
-                    </p>
-                  </div>
-                );
-              })}
-              <div>
-                <label className="text-xs font-medium text-slate-500 uppercase">
-                  Submitted
-                </label>
-                <p className="text-slate-700 text-sm">
-                  {new Date(selectedItem.created_at).toLocaleString()}
-                </p>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="sticky bottom-0 text-slate-950 bg-white border-t border-slate-200 px-6 py-4 flex justify-end">
-              <button
-                onClick={() => {
-                  setShowDetailModal(false);
-                  setSelectedItem(null);
-                }}
-                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-sm font-medium transition-colors"
-              >
-                Close
-              </button>
-            </div>
+        {activeTab === "inbox" ? (
+          <Inbox
+            partnerships={partnerships}
+            applications={applications}
+            leads={leads}
+            replies={replies}
+            reload={() => fetchDashboardData()}
+          />
+        ) : activeTab === "site" ? (
+          <WebsiteSettings />
+        ) : (
+          <div className="space-y-6">
+            {stats && <StatsCards stats={stats} />}
+            <AnnouncementEditor onUpdate={refreshData} />
           </div>
-        </div>
-      )}
+        )}
+      </main>
 
       {/* ============================================== */}
       {/* REPORTING PANEL */}
       {/* ============================================== */}
       {showReporting && (
+        <React.Suspense fallback={null}>
         <ReportingPanel
           data={{ partnerships, applications }}
           onClose={() => setShowReporting(false)}
-          token={auth?.token}
           onRefresh={refreshData}
           isLoading={loading}
-          adminEmail={auth?.user?.email || "hakuzwisilas@gmail.com"}
+          adminEmail={auth?.user?.email || ""}
         />
+        </React.Suspense>
       )}
     </div>
   );

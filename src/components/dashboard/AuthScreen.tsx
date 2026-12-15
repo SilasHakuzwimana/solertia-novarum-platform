@@ -4,7 +4,7 @@ import { LoginForm } from "./LoginForm";
 import { OTPVerification } from "./OTPVerification";
 import { ForgotPassword } from "./ForgotPassword";
 import { ResetPassword } from "./ResetPassword";
-import { AuthScreenProps } from "@/src/types";
+import { AuthScreenProps } from "../../types";
 import VerifyEmail from "./VerifyEmail";
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
@@ -25,9 +25,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onResetPassword,
   onBackToLogin,
   onGoToForgotPassword,
-  onRegister,
-  registerError,
-  registerSuccess,
 }) => {
   const getStepTitle = () => {
     switch (step) {
@@ -47,7 +44,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // ✅ If verify-email step, render VerifyEmail component
   if (step === "verify-email") {
     return (
-      <div className="min-h-screen bg-linear-to-br from-[#072421] via-[#0d2e29] to-[#123832] flex items-center justify-center p-4">
+      <div className="min-h-screen bg-linear-to-br from-deep via-deep to-[#10264f] flex items-center justify-center p-4">
         <div className="w-full max-w-md">
           <VerifyEmail />
         </div>
@@ -56,14 +53,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-linear-to-br from-[#072421] via-[#0d2e29] to-[#123832] flex items-center justify-center p-4">
-      <div className="bg-white/10 backdrop-blur-xl rounded-2xl p-8 max-w-md w-full border border-teal-500/30 shadow-2xl">
+    <div className="min-h-screen bg-linear-to-br from-deep via-deep to-[#10264f] flex items-center justify-center p-4">
+      <div className="bg-white/10 backdrop-blur-xl rounded-2xl p-8 max-w-md w-full border border-white/25 shadow-2xl">
         <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-linear-to-br from-[#007aff] to-teal-500 rounded-2xl mx-auto flex items-center justify-center mb-4">
+          <div className="w-16 h-16 bg-linear-to-br from-brand to-brand rounded-2xl mx-auto flex items-center justify-center mb-4">
             <Shield className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-2xl font-bold text-white">Admin Dashboard</h1>
-          <p className="text-teal-200/70 text-sm mt-1">{getStepTitle()}</p>
+          <p className="text-white/80 text-sm mt-1">{getStepTitle()}</p>
         </div>
 
         {step === "login" && (
@@ -72,8 +69,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             onForgotPassword={onGoToForgotPassword}
             loading={loading}
             error={loginError}
-            registerError={registerError}
-            registerSuccess={registerSuccess}
             initialEmail={loginEmail}
           />
         )}

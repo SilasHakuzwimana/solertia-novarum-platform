@@ -1,76 +1,7 @@
 // src/api/auth.service.ts
 import apiClient from "./client";
-import {
-  RegisterData,
-  LoginData,
-  RegisterResponse,
-  LoginResponse,
-} from "../types";
 
 export const AuthService = {
-  // Register
-  async register(data: RegisterData): Promise<RegisterResponse> {
-    try {
-      const payload = {
-        username: data.username?.trim(),
-        email: data.email.trim().toLowerCase(),
-        password: data.password,
-        confirmPassword: data.confirm_password || data.password,
-      };
-
-      const response = await apiClient.fetchWithTimeout<RegisterResponse>(
-        "/api/auth/register",
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        },
-      );
-
-      // Check if registration was successful
-      if (response.status === 201 && response.data?.success) {
-        return {
-          success: true,
-          data: response.data.data,
-          message:
-            response.data.message ||
-            "Registration successful! Please check your email for OTP.",
-        };
-      }
-
-      // Handle specific error cases
-      if (response.status === 400) {
-        const errorMsg =
-          response.data?.error ||
-          "All fields are required. Please check your input.";
-        console.error("❌ Registration failed (400):", errorMsg);
-        return {
-          success: false,
-          error: errorMsg,
-        };
-      }
-
-      if (response.status === 409) {
-        return {
-          success: false,
-          error:
-            response.data?.error ||
-            "An account with this email already exists. Please login.",
-        };
-      }
-
-      return {
-        success: false,
-        error: response.data?.error || response.error || "Registration failed",
-      };
-    } catch (error: any) {
-      console.error("Registration error:", error);
-      return {
-        success: false,
-        error: error.message || "Network error occurred",
-      };
-    }
-  },
-
   async verifyEmail(email: string, otp: string): Promise<any> {
     try {
       const response = await apiClient.fetchWithTimeout(
@@ -157,7 +88,7 @@ export const AuthService = {
   },
 
   // Resend OTP - FIXED: Returns the raw response
-  async resendOTP(email: string): Promise<any> {
+  async resendOTP(email: string, loginToken: string): Promise<any> {
     try {
       const response = await apiClient.fetchWithTimeout(
         "/api/auth/resend-otp",
@@ -165,6 +96,7 @@ export const AuthService = {
           method: "POST",
           body: JSON.stringify({
             email: email.trim().toLowerCase(),
+            loginToken,
           }),
         },
       );
@@ -245,11 +177,10 @@ export const AuthService = {
   },
 
   // Logout
-  async logout(token: string): Promise<any> {
+  async logout(): Promise<any> {
     try {
       const response = await apiClient.fetchWithTimeout("/api/auth/logout", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
       });
       return response;
     } catch (error: any) {
@@ -266,11 +197,9 @@ export const AuthService = {
   },
 
   // Check Session
-  async checkSession(token: string): Promise<any> {
+  async checkSession(): Promise<any> {
     try {
-      const response = await apiClient.fetchWithTimeout("/api/auth/check", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await apiClient.fetchWithTimeout("/api/auth/check");
       return response;
     } catch (error: any) {
       console.error("Session check error:", error);

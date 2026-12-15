@@ -10,6 +10,7 @@ import {
   Shield,
 } from "lucide-react";
 import { apiClient } from "../../api/client";
+import { useEmail } from "./useEmail";
 
 interface VerifyEmailProps {
   onVerificationComplete?: () => void;
@@ -20,7 +21,8 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
 }) => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [email, setEmail] = useState("");
+  const address = useEmail();
+  const email = address.value;
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,15 +33,16 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
   useEffect(() => {
     const emailParam = searchParams.get("email");
     if (emailParam) {
-      setEmail(emailParam);
+      address.set(emailParam);
     }
   }, [searchParams]);
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!email || !otp) {
-      setError("Email and OTP are required");
+    if (!address.check()) return;
+    if (!otp) {
+      setError("Enter the code from the email.");
       return;
     }
 
@@ -90,10 +93,7 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
   };
 
   const handleResendOTP = async () => {
-    if (!email) {
-      setError("Please enter your email address first");
-      return;
-    }
+    if (!address.check()) return;
 
     setResendLoading(true);
     setResendSuccess(null);
@@ -101,7 +101,7 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
 
     try {
       const response = await apiClient.fetchWithTimeout(
-        "/api/auth/resend-verification-otp",
+        "/api/auth/resend-verification",
         {
           method: "POST",
           body: JSON.stringify({
@@ -128,15 +128,15 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-linear-to-br from-[#072421] via-[#0d2e29] to-[#123832] flex items-center justify-center p-4">
-      <div className="bg-white/10 backdrop-blur-xl rounded-2xl p-8 max-w-md w-full border border-teal-500/30 shadow-2xl">
+    <div className="min-h-screen bg-linear-to-br from-deep via-deep to-[#10264f] flex items-center justify-center p-4">
+      <div className="bg-white/10 backdrop-blur-xl rounded-2xl p-8 max-w-md w-full border border-white/25 shadow-2xl">
         {/* Header */}
         <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-linear-to-br from-[#007aff] to-teal-500 rounded-2xl mx-auto flex items-center justify-center mb-4">
+          <div className="w-16 h-16 bg-linear-to-br from-brand to-brand rounded-2xl mx-auto flex items-center justify-center mb-4">
             <Mail className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-2xl font-bold text-white">Verify Your Email</h1>
-          <p className="text-teal-200/70 text-sm mt-1">
+          <p className="text-white/80 text-sm mt-1">
             Enter the OTP sent to your email address
           </p>
         </div>
@@ -171,28 +171,29 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleVerify} className="space-y-4">
+        <form noValidate onSubmit={handleVerify} className="space-y-4">
           {/* Email */}
           <div>
-            <label className="block text-sm font-medium text-teal-200/80 mb-1">
+            <label className="block text-sm font-medium text-white/80 mb-1">
               Email Address *
             </label>
             <div className="relative">
-              <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-teal-400" />
+              <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-white/80" />
               <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                {...address.field}
+                aria-label="Email address"
+                autoComplete="email"
                 placeholder="you@example.com"
-                className="w-full pl-10 pr-4 py-3 bg-white/5 border border-teal-500/30 rounded-lg text-white placeholder-teal-200/40 focus:outline-none focus:border-[#007aff] transition-colors"
+                className="w-full pl-10 pr-4 py-3 bg-white/5 border border-white/25 aria-[invalid=true]:border-red-400 rounded-lg text-white placeholder-white/60 focus:outline-none focus:border-azure transition-colors"
                 required
               />
             </div>
+            {address.note("text-red-200")}
           </div>
 
           {/* OTP */}
           <div>
-            <label className="block text-sm font-medium text-teal-200/80 mb-1">
+            <label className="block text-sm font-medium text-white/80 mb-1">
               OTP Code *
             </label>
             <div className="relative">
@@ -203,7 +204,7 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
                   setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
                 }
                 placeholder="Enter 6-digit OTP"
-                className="w-full pl-10 pr-4 py-3 bg-white/5 border border-teal-500/30 rounded-lg text-white placeholder-teal-200/40 focus:outline-none focus:border-[#007aff] transition-colors text-center text-xl tracking-widest font-mono"
+                className="w-full pl-10 pr-4 py-3 bg-white/5 border border-white/25 rounded-lg text-white placeholder-white/60 focus:outline-none focus:border-azure transition-colors text-center text-xl tracking-widest font-mono"
                 maxLength={6}
                 required
               />
@@ -211,7 +212,7 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
                 <div className="w-1 h-6 bg-teal-500/30 rounded-full"></div>
               </div>
             </div>
-            <p className="text-xs text-teal-300/60 mt-1">
+            <p className="text-xs text-white/80 mt-1">
               Enter the 6-digit code sent to your email
             </p>
           </div>
@@ -220,7 +221,7 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-linear-to-r from-[#007aff] to-teal-500 hover:from-teal-500 hover:to-[#007aff] text-white font-bold py-3 px-6 rounded-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full bg-linear-to-r from-brand to-brand hover:from-teal-500 hover:to-brand text-white font-bold py-3 px-6 rounded-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading ? (
               <span className="flex items-center justify-center gap-2">
@@ -238,7 +239,7 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
           <button
             onClick={handleResendOTP}
             disabled={resendLoading || !email}
-            className="text-sm text-teal-400 hover:text-teal-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="text-sm text-white/80 hover:text-white/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {resendLoading ? (
               <span className="flex items-center justify-center gap-2">
@@ -252,10 +253,10 @@ const VerifyEmail: React.FC<VerifyEmailProps> = ({
         </div>
 
         {/* Back to Login Link */}
-        <div className="mt-6 text-center border-t border-teal-500/20 pt-6">
+        <div className="mt-6 text-center border-t border-white/25 pt-6">
           <Link
             to="/admin"
-            className="text-sm text-teal-400 hover:text-teal-300 transition-colors inline-flex items-center gap-1"
+            className="text-sm text-white/80 hover:text-white/80 transition-colors inline-flex items-center gap-1"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to Login

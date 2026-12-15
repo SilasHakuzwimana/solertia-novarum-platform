@@ -2,7 +2,8 @@
 import React, { useState } from "react";
 import { AlertTriangle, Check, Loader2, ArrowLeft } from "lucide-react";
 import { apiClient } from "../../api/client";
-import { ForgotPasswordProps } from "@/src/types";
+import { ForgotPasswordProps } from "../../types";
+import { useEmail } from "./useEmail";
 
 export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
   loading: externalLoading,
@@ -10,39 +11,17 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
   onReset,
   onBack,
 }) => {
-  const [email, setEmail] = useState("");
-  const [emailError, setEmailError] = useState("");
+  const address = useEmail();
+  const email = address.value;
   const [success, setSuccess] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
   const [resendLoading, setResendLoading] = useState(false);
   const [localError, setLocalError] = useState("");
 
-  const validateEmail = (email: string): boolean => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email) {
-      setEmailError("Email is required");
-      return false;
-    }
-    if (!emailRegex.test(email)) {
-      setEmailError("Please enter a valid email address");
-      return false;
-    }
-    setEmailError("");
-    return true;
-  };
-
-  const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    setEmail(value);
-    if (emailError) {
-      validateEmail(value);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!validateEmail(email)) {
+    if (!address.check()) {
       return;
     }
 
@@ -63,10 +42,13 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
       const storedEmail = localStorage.getItem("resetEmail") || email;
 
       const response = await apiClient.fetchWithTimeout(
-        "/api/auth/resend-otp",
+        "/api/auth/resend-reset-otp",
         {
           method: "POST",
-          body: JSON.stringify({ email: storedEmail }),
+          body: JSON.stringify({
+            email: storedEmail,
+            resetToken: localStorage.getItem("resetToken"),
+          }),
         },
       );
 
@@ -75,9 +57,6 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
       if (response.status === 200 && responseData?.success) {
         setSuccessMessage("A new OTP has been sent to your email.");
         setSuccess(true);
-        if (responseData?.loginToken) {
-          localStorage.setItem("resetToken", responseData.loginToken);
-        }
       } else {
         setLocalError(responseData?.error || "Failed to resend OTP");
       }
@@ -110,7 +89,7 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
             type="button"
             onClick={handleResendOTP}
             disabled={resendLoading}
-            className="flex-1 bg-[#007aff] hover:bg-[#0055b3] text-white font-medium py-2 px-4 rounded-lg transition-all duration-300 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 bg-brand hover:bg-brand-deep text-white font-medium py-2 px-4 rounded-lg transition-all duration-300 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {resendLoading ? (
               <span className="flex items-center justify-center gap-2">
@@ -134,39 +113,32 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form noValidate onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="block text-sm font-medium text-teal-200/80 mb-1">
+        <label className="block text-sm font-medium text-white/80 mb-1">
           Email Address
         </label>
         <input
-          type="email"
-          value={email}
-          onChange={handleEmailChange}
-          className={`w-full px-4 py-3 bg-white/5 border ${
-            emailError ? "border-red-500" : "border-teal-500/30"
-          } rounded-lg text-white placeholder-teal-200/40 focus:outline-none focus:border-[#007aff] transition-colors`}
+          {...address.field}
+          aria-label="Email address"
+          autoComplete="username"
+          className="w-full px-4 py-3 bg-white/5 border border-white/25 aria-[invalid=true]:border-red-400 rounded-lg text-white placeholder-white/60 focus:outline-none focus:border-azure transition-colors"
           placeholder="admin@example.com"
           required
           autoFocus
           disabled={externalLoading}
         />
-        {emailError && (
-          <p className="text-xs text-red-400 mt-1 flex items-center gap-1">
-            <AlertTriangle className="w-3 h-3" />
-            {emailError}
-          </p>
-        )}
-        <p className="text-xs text-teal-200/40 mt-1">
+        {address.note("text-red-200")}
+        <p className="text-xs text-white/80 mt-1">
           Enter the email address associated with your account
         </p>
       </div>
 
       {localStorage.getItem("lastResetEmail") && (
-        <div className="text-xs text-teal-200/40">
+        <div className="text-xs text-white/80">
           <p>
             Last used:{" "}
-            <span className="text-teal-200/60">
+            <span className="text-white/80">
               {localStorage.getItem("lastResetEmail")}
             </span>
           </p>
@@ -204,17 +176,17 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
 
       <div className="relative">
         <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-teal-500/20"></div>
+          <div className="w-full border-t border-white/25"></div>
         </div>
         <div className="relative flex justify-center text-xs">
-          <span className="px-2 bg-transparent text-teal-200/40">or</span>
+          <span className="px-2 bg-transparent text-white/80">or</span>
         </div>
       </div>
 
       <button
         type="button"
         onClick={onBack}
-        className="w-full text-sm text-teal-400 hover:text-teal-300 transition-colors inline-flex items-center justify-center gap-1"
+        className="w-full text-sm text-white/80 hover:text-white/80 transition-colors inline-flex items-center justify-center gap-1"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to Login

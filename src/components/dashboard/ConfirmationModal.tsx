@@ -47,7 +47,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
       onKeyDown={handleKeyDown}
     >
       <div
-        className="bg-white rounded-2xl max-w-md w-full shadow-2xl animate-in slide-in-from-bottom-4 duration-300"
+        className="bg-page rounded-2xl max-w-md w-full shadow-2xl animate-in slide-in-from-bottom-4 duration-300"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-6">
@@ -67,11 +67,11 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
                   />
                 )}
               </div>
-              <h3 className="text-lg font-bold text-slate-900">{title}</h3>
+              <h3 className="text-lg font-bold text-ink">{title}</h3>
             </div>
             <button
               onClick={onClose}
-              className="p-1 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+              className="p-1 hover:bg-mist rounded-lg transition-colors shrink-0"
               disabled={loading}
             >
               <X className="w-5 h-5 text-[#ff0000]" />
@@ -79,7 +79,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
           </div>
 
           {/* Message */}
-          <p className="text-slate-600 text-sm mb-6 leading-relaxed">
+          <p className="text-body text-sm mb-6 leading-relaxed">
             {message}
           </p>
 
@@ -94,11 +94,11 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
           )}
 
           {/* Actions */}
-          <div className="flex gap-3 text-slate-950">
+          <div className="flex gap-3 text-ink">
             <button
               onClick={onClose}
               disabled={loading}
-              className="flex-1 px-4 py-2.5 border border-slate-200 rounded-lg text-slate-950 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium"
+              className="flex-1 px-4 py-2.5 border border-line rounded-lg text-ink hover:bg-mist transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium"
             >
               {cancelText}
             </button>
@@ -107,8 +107,8 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
               disabled={loading}
               className={`flex-1 px-4 py-2.5 rounded-lg text-white font-medium transition-all duration-200 text-sm ${
                 danger
-                  ? "bg-red-500 text-slate-100 hover:bg-red-600 active:bg-red-700"
-                  : "bg-[#007aff] hover:bg-blue-600 active:bg-blue-700"
+                  ? "bg-[#c4281c] text-white hover:bg-[#b42318] active:bg-[#8f1c13]"
+                  : "bg-brand hover:bg-brand active:bg-brand-deep"
               } disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
             >
               {loading ? (
