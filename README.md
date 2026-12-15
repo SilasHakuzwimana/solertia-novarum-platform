@@ -53,6 +53,10 @@ The server creates the database tables when it starts.
 
 React, Vite, Tailwind CSS, Express, PostgreSQL and TypeScript.
 
+## Licence
+
+This is proprietary software, not open source. You may not copy, modify, distribute or run it without written permission from Solertia Novarum Ltd. To ask for permission, write to info.solertianovarum@gmail.com. Read the full [licence](LICENSE).
+
 ## Contact
 
 info.solertianovarum@gmail.com · +250 783 749 019

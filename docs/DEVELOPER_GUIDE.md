@@ -2,6 +2,8 @@
 
 How the code is organised and how to change it safely. To put it online, read the [deployment guide](DEPLOYMENT.md).
 
+The code is proprietary: copy or change it only for work authorised by Solertia Novarum Ltd, as the [licence](../LICENSE) explains.
+
 ## Set up
 
 Follow the quick start in the [README](../README.md). Two details:
