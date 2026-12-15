@@ -1,15 +1,16 @@
 node_modules/
 build/
 dist/
+dist-ssr/
+.vercel/
 coverage/
 .DS_Store
 *.log
 .env*
-!.env.example
 .env.example
 docker-compose.yml
-
-pnpm-lock.yaml
-pnpm-workspace.yaml
-
 docker_solertia_commands.txt
+
+# Company documents hold personal identifiers: never commit them
+/*.docx
+/*.pdf

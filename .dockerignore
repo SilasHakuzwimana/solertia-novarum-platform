@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+.vercel
+.git
+.env*
+brand
+tests
+*.docx
+*.pdf
+*.log

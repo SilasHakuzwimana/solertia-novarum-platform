@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npx -y pnpm@11.9.0 install --frozen-lockfile",
+  "buildCommand": "npm run build:vercel"
+}

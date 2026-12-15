@@ -1,25 +1,19 @@
-# Dockerfile
 FROM node:22-slim
 
-# Install pnpm and tsx globally
-RUN npm install -g pnpm tsx
+RUN npm install -g pnpm@11.9.0
 
 WORKDIR /app
 
-# Copy package files
-COPY package.json pnpm-lock.yaml .npmrc ./
-
-# Install dependencies
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 
-# Copy source code
 COPY . .
 
-# Build frontend (for production)
+# Public pages are prerendered, so the site address is needed at build time
+ARG SITE_URL=https://solertianovarum.com
+ENV SITE_URL=$SITE_URL
 RUN pnpm run build
 
-# Expose port
 EXPOSE 3004
-
-# Start the server with tsx
-CMD ["pnpm", "exec", "tsx", "server.ts"]
+USER node
+CMD ["node_modules/.bin/tsx", "server.ts"]
