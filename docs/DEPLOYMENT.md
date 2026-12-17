@@ -114,7 +114,7 @@ MTN and Airtel payments are collected by pawaPay. Sandbox and production are sep
 
 To go live:
 
-1. Finish testing in the sandbox: `pnpm test:pawapay` passes.
+1. Finish testing in the sandbox: `pnpm test:pawapay` passes, and an order from a phone works as the [developer guide](DEVELOPER_GUIDE.md#test-on-a-phone) describes.
 2. In the **production** dashboard, set **Callback URLs → Deposits** to `https://solertianovarum.vercel.app/api/orders/pawapay/callback` (the domain, once connected). Leave Checkouts and Refunds empty, and leave **API Security** off: the server does not sign its requests.
 3. Create a production API token. Put it in Vercel only, with `PAWAPAY_ENV=production`, never in a local `.env`: with it there, an order on your computer asks a real phone for real money.
 4. Set `LICENCE_PRIVATE_KEY` if it is not set yet, and redeploy.
@@ -136,9 +136,9 @@ Gmail with an app password works from the first day. Once you own the domain, ve
 
 | Problem | Likely cause |
 | --- | --- |
-| Mobile money orders stay *Awaiting payment* | Check the callback URL in the pawaPay dashboard and the logs for `[pawapay]`. The order page also asks pawaPay itself, so a customer who keeps it open is confirmed anyway. |
+| Mobile money orders stay *Awaiting payment* | Check the callback URL in the pawaPay dashboard and the logs for `[pawapay]`. The order page also asks pawaPay itself, so a customer who keeps it open is confirmed anyway. For the others, choose **Check with pawaPay** on the order. |
 | Apps say licences are not set up | `LICENCE_PRIVATE_KEY` is missing or not an Ed25519 key. |
-| `/api/health` says `unavailable` | Wrong `DATABASE_URL` or `DATABASE_SSL`. The logs show the reason after `[db]`. |
+| `/api/health` says `unavailable` | Right after the first start on an empty database, wait a few seconds while the tables are created. Otherwise: wrong `DATABASE_URL` or `DATABASE_SSL`, or the template's `host` and `database` placeholders left in. The logs show the reason after `[db]`. |
 | The API is slow | The function and the database are in different regions. Check the region as in step 3. On Neon's free plan, the first request after a quiet period also waits for the database to wake. |
 | No emails | Wrong SMTP values, or a Resend sender on a domain that is not verified. Look for `[email]` in the logs. |
 | "wrong version number" in the logs | `EMAIL_SECURE=true` with port 587. Use `false`. |

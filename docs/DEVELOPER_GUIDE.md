@@ -10,6 +10,8 @@ Follow the quick start in the [README](../README.md). Two details:
 
 - If the database has no admin, the server creates one from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 - Sign-in codes are sent by email, so the dashboard needs working email settings.
+- `DATABASE_URL` in `.env` must name a real server and database, such as `postgres://solertia:<password>@127.0.0.1:5432/solertia`. The template's `host` and `database` are placeholders: left in, `/api/health` says `unavailable` and nothing can be saved.
+- On an empty database the first start creates every table, which takes a few seconds. `/api/health` says `unavailable` until it is done.
 
 ## Commands
 
@@ -90,6 +92,7 @@ Everything is JSON. A failed check answers 400 with `error` and, per field, `fie
 | `POST /api/orders/pawapay/callback` | pawaPay | A deposit ended. Only a hint: the result is read back from pawaPay |
 | `GET /api/licences/public-key`, `POST /api/licences/activate`, `/deactivate` | Apps | Licence activation, see below |
 | `GET /api/orders/admin`, `POST /api/orders/admin/:id/paid`, `/cancel` | Admin | Orders, confirming payment by hand, cancelling |
+| `POST /api/orders/admin/:id/check` | Admin | Ask pawaPay about the order's latest deposit now; confirms it and returns the keys once if paid |
 | `GET /api/licences/admin`, `POST /api/licences/admin/:id/{revoke,restore,extend,reset,replace}`, `DELETE .../devices/:device` | Admin | Licence keys and their devices |
 | `GET /api/site/admin/payment`, `POST /api/site/payment` | Admin | Account details customers pay into |
 
@@ -178,9 +181,53 @@ Activating again on the same device refreshes the file without using a place; `P
 3. pawaPay calls `/api/orders/pawapay/callback`. The body is not trusted: the server reads the deposit back with its own token.
 4. When pawaPay says `COMPLETED` for the exact amount in RWF, the order is confirmed in one transaction and the keys are emailed. Whichever of the callback and the page gets there first sends them; the other finds the order already paid. Any other amount leaves the deposit `IN_RECONCILIATION` for staff.
 
-**Testing pawaPay.** `pnpm test` uses a stand-in for pawaPay. `pnpm test:pawapay` uses the real sandbox and pawaPay's test numbers; it needs `PAWAPAY_ENV=sandbox` and a token from [the sandbox dashboard](https://dashboard.sandbox.pawapay.io), and refuses any other environment. The sandbox differs from pawaPay's documentation in two places, which the tests record: 250783456019 fails with `WALLET_LIMIT_REACHED`, and a malformed number is refused with `INVALID_PAYER_FORMAT`. To receive callbacks on your computer, run the API, run `pnpm tunnel:api`, and paste the printed URL into the sandbox dashboard under **Callback URLs → Deposits**. The address changes every run.
+**Testing pawaPay.** `pnpm test` uses a stand-in for pawaPay. `pnpm test:pawapay` uses the real sandbox and pawaPay's test numbers; it needs `PAWAPAY_ENV=sandbox` and a token from [the sandbox dashboard](https://dashboard.sandbox.pawapay.io), and refuses any other environment. The sandbox differs from pawaPay's documentation in two places, which the tests record: 250783456019 fails with `WALLET_LIMIT_REACHED`, and a malformed number is refused with `INVALID_PAYER_FORMAT`. To try it from a phone, see [Test on a phone](#test-on-a-phone).
 
 When pawaPay adds a failure code, give it a message in `src/site/payment-failures.ts` in all four languages; customers otherwise see a general message.
+
+## Test on a phone
+
+A Cloudflare quick tunnel gives the server on your computer a temporary public `https://` address. A phone opens the site through it over Wi-Fi or mobile data, and pawaPay's sandbox can send its callbacks to it. It also avoids WSL hiding your computer from the local network. It needs [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) and no Cloudflare account.
+
+1. Check `.env`: `PAWAPAY_ENV=sandbox`, a token from the **sandbox** dashboard, and a working `DATABASE_URL`. `pnpm tunnel:api` refuses to start with `PAWAPAY_ENV=production`.
+2. In one terminal, build and run the site and API together on port 3004:
+
+   ```bash
+   pnpm build && pnpm serve
+   ```
+
+   Wait until `http://localhost:3004/api/health` says `"database": "connected"`.
+3. In a second terminal:
+
+   ```bash
+   pnpm tunnel:api
+   ```
+
+   It prints the callback URL, such as `https://some-random-words.trycloudflare.com/api/orders/pawapay/callback`. The site is the same address without the path.
+4. Paste the callback URL into the [sandbox dashboard](https://dashboard.sandbox.pawapay.io) under **Callback URLs → Deposits**, and save.
+5. Make a paid product: in the dashboard at `http://localhost:3004/admin`, under **Products**, set a price of at least 100 RWF and the status *Available*.
+6. On the phone, open the tunnel address, go to the product and choose **Buy**. Use your own email, so the key reaches you, and one of [pawaPay's test numbers](https://docs.pawapay.io/v2/docs/test_numbers) as the mobile money number:
+
+   | Number | Result |
+   | --- | --- |
+   | MTN `0783456789`, Airtel `0733456789` | Paid; the key arrives by email |
+   | MTN `0783456039`, Airtel `0733456039` | Declined; the page offers to send the request again |
+   | Airtel `0733456049` | Not enough money |
+   | MTN `0783456019` | Wallet limit reached |
+   | MTN `0783456029` | No account with this network |
+   | MTN `0783456129`, Airtel `0733456129` | Never finishes; the page keeps waiting |
+
+   The sandbox never sends a PIN prompt to a real phone. A real prompt needs pawaPay production and real money: test that on the deployed site, as the [deployment guide](DEPLOYMENT.md#mobile-money) explains.
+7. Press Ctrl+C in both terminals when you are done. Anyone with the address reaches your computer while the tunnel runs.
+
+Things to know about the tunnel:
+
+- **The address changes every run.** Paste the new callback URL into the sandbox dashboard each time. Without a callback, a payment still completes while the order page is open, because the page asks pawaPay itself every few seconds. A customer who closes the page first is confirmed when a callback arrives, or when staff choose **Check with pawaPay** on the order.
+- **A new address can take a minute to work**, while Cloudflare's DNS learns it. "Server not found" right after starting is normal.
+- **502 Bad Gateway** means the tunnel works but nothing answers on port 3004: start or restart `pnpm serve`.
+- **Run one tunnel.** Each `pnpm tunnel:api` makes a separate address. A second one is not needed, and only the address in the sandbox dashboard gets callbacks.
+- **The server reads `.env` only when it starts.** After changing it, stop the server with Ctrl+C and start it again. The tunnel can keep running.
+- **To see cloudflared's own messages**, run `DEBUG=1 pnpm tunnel:api`.
 
 ## Rules that keep it safe
 

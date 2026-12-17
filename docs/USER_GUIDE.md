@@ -103,6 +103,8 @@ Open **Orders and licences**. New orders are listed under *Awaiting payment*; se
 
 **MTN and Airtel through pawaPay.** The customer gets a payment request on their phone and enters their PIN. When pawaPay confirms the money, the order becomes *Paid* by itself and the customer receives their licence keys by email. You do nothing. The order shows the pawaPay status and the provider's transaction ID. If the customer declines or has too little money, the page tells them why in their language and lets them try again.
 
+If a customer says they paid but the order is still *Awaiting payment*, choose **Check with pawaPay** on the order. If the money arrived, the order becomes *Paid* and the keys are emailed and shown to you once, as with **Mark as paid**; otherwise you see why it did not go through.
+
 If an order shows **IN_RECONCILIATION**, the amount received did not match the order, or pawaPay is still checking. No keys were sent. Look the payment up in the pawaPay dashboard before you confirm it by hand.
 
 **Bank transfer, or mobile money without pawaPay.** The customer is told to pay into your account with the order number as the reference. When the money arrives:
@@ -110,6 +112,8 @@ If an order shows **IN_RECONCILIATION**, the amount received did not match the o
 1. Check the amount and the order number in the bank statement or MoMo message.
 2. Type the transaction ID into the order and choose **Mark as paid and send keys**.
 3. The keys are emailed and shown to you **once**. If the page says the email did not go out, copy the keys and send them yourself: they cannot be shown again.
+
+Before selling for real, a developer can let you try the whole purchase from your phone without real money; see [Test on a phone](DEVELOPER_GUIDE.md#test-on-a-phone).
 
 **Cancel order** only when no money arrived. A paid order cannot be cancelled.
 
