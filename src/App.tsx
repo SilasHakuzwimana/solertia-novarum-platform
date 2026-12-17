@@ -8,7 +8,7 @@ import { AboutPage, ContactPage, NotFoundPage, PrivacyPage, StartPage } from "./
 import { CareersPage } from "./site/pages/Careers";
 import Home from "./site/pages/Home";
 import { PricingPage } from "./site/pages/Pricing";
-import { ProductPage, ProductsPage } from "./site/pages/Products";
+import { DashboardProductPage, ProductPage, ProductsPage } from "./site/pages/Products";
 import { ServicePage, ServicesPage } from "./site/pages/Services";
 
 // Staff screens load separately, so visitors never download them.
@@ -34,6 +34,7 @@ export default function App() {
           {PRODUCTS.map((p) => (
             <Route key={p.slug} path={`/products/${p.slug}`} element={<ProductPage product={p} />} />
           ))}
+          <Route path="/products/:slug" element={<DashboardProductPage />} />
           <Route path="/academy" element={<AcademyPage />} />
           <Route path="/academy/placement" element={<PlacementPage />} />
           <Route path="/academy/internships" element={<InternshipsPage />} />

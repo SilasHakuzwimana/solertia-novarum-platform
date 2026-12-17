@@ -3,6 +3,7 @@ import path from "path";
 import express from "express";
 import { app } from "./src/api-app";
 import { initDatabase, isDev } from "./src/services/database.service";
+import { PRODUCT_PATH } from "./src/site/catalog";
 import { languageOf, prefixOf } from "./src/site/i18n";
 
 const PORT = Number(process.env.PORT) || 3004;
@@ -24,6 +25,9 @@ function servePages() {
       return res.sendFile(path.join(dist, "app.html"));
     const page = path.join(dist, clean, "index.html");
     if (page.startsWith(dist) && fs.existsSync(page)) return res.sendFile(page);
+    // A product added in the dashboard: the page loads its text, or says it was not found
+    const prefix = prefixOf(languageOf(clean));
+    if (PRODUCT_PATH.test(clean.slice(prefix.length))) return res.sendFile(path.join(dist, prefix, "product.html"));
     res.status(404).sendFile(path.join(dist, prefixOf(languageOf(clean)), "404.html"));
   });
 }

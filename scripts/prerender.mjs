@@ -29,14 +29,20 @@ const alternates = (url) => [
   ["x-default", address("en", url)],
 ];
 
-function page(language, url, { index = true } = {}) {
-  const meta = metaFor(url);
+/**
+ * index: a page search engines should list. shell: a page that fills itself in the browser,
+ * so it names no address of its own and does not forbid listing what it becomes.
+ */
+function page(language, url, { index = true, shell = false } = {}) {
+  const meta = metaFor(shell ? "/products" : url);
   const canonical = address(language.code, url);
   const head = [
     `<title>${esc(meta.title)}</title>`,
     `<meta name="description" content="${esc(meta.description)}" />`,
     ...(language.code === "ar" || language.code === "zh" ? [] : fonts),
-    ...(index
+    ...(shell
+      ? []
+      : index
       ? [
           `<link rel="canonical" href="${canonical}" />`,
           ...alternates(url).map(([l, href]) => `<link rel="alternate" hreflang="${l}" href="${href}" />`),
@@ -72,6 +78,8 @@ for (const language of LANGUAGES) {
   const folder = path.join(dist, prefixOf(language.code));
   for (const url of Object.keys(PAGES)) write(path.join(folder, url, "index.html"), page(language, url));
   write(path.join(folder, "404.html"), page(language, "/404", { index: false }));
+  // Products added in the dashboard: the server answers /products/<slug> with this when no page was built
+  write(path.join(folder, "product.html"), page(language, "/products/_", { shell: true }));
 }
 fs.writeFileSync(
   path.join(dist, "app.html"),
@@ -92,7 +100,7 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   path.join(dist, "robots.txt"),
-  `User-agent: *\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${SITE}/sitemap.xml\n`,
+  `User-agent: *\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${SITE}/sitemap.xml\nSitemap: ${SITE}/products-sitemap.xml\n`,
 );
 fs.rmSync(ssr, { recursive: true });
 console.log(`Prerendered ${Object.keys(PAGES).length} pages in ${LANGUAGES.length} languages for ${SITE}`);

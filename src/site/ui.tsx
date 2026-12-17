@@ -102,6 +102,20 @@ export function InDevelopment({ dark }: { dark?: boolean }) {
   );
 }
 
+/** "In development" or "Available now", as the dashboard says. */
+export function ProductStatus({ available, dark }: { available: boolean; dark?: boolean }) {
+  if (!available) return <InDevelopment dark={dark} />;
+  return (
+    <span
+      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-semibold ${
+        dark ? "bg-white/15 text-white" : "bg-success text-jade"
+      }`}
+    >
+      <Check className="size-3.5" strokeWidth={3} aria-hidden="true" /> {t("Available now")}
+    </span>
+  );
+}
+
 export function ClosingCall({
   title = "Tell us the problem you want to solve.",
   text = "We will propose a clear plan and price. No technical words needed.",

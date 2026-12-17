@@ -1,10 +1,17 @@
 import { Link } from "react-router-dom";
 import { ArrowUpRight } from "lucide-react";
-import { FAQS, JAVA_MODULES, PROCESS, PRODUCTS, SERVICE_AREAS, WORK_MODELS } from "../content";
-import { ClosingCall, Faq, InDevelopment, Spark, TextLink } from "../ui";
+import { findListing, listings } from "../catalog";
+import { FAQS, JAVA_MODULES, PROCESS, SERVICE_AREAS, WORK_MODELS } from "../content";
+import { useSavedProducts } from "../live";
+import { ClientStories } from "../Stories";
+import { ClosingCall, Faq, Spark, TextLink } from "../ui";
+import { ProductCard } from "./Products";
 import { t } from "../i18n";
 
 function Hero() {
+  // The pictures show the two products written in the code; one hidden in the dashboard leaves the picture
+  const saved = useSavedProducts();
+  const shows = (slug: string) => Boolean(findListing(saved.data, slug));
   return (
     <section className="overflow-hidden bg-mist">
       <div className="wrap grid items-center gap-x-12 gap-y-14 pt-14 pb-16 lg:grid-cols-[1.05fr_1fr] lg:pt-20 lg:pb-24">
@@ -25,32 +32,38 @@ function Hero() {
           </div>
         </div>
         <figure className="rise relative pb-10 sm:pe-10">
-          <Link
-            to="/products/educatum"
-            className="block overflow-hidden rounded-xl border border-line bg-page shadow-[0_24px_60px_-24px_rgb(11_27_58/0.35)]"
-          >
-            <img
-              src="/img/educatum-desktop.webp"
-              width={1280}
-              height={800}
-              alt={t("Educatum, our assessment platform for schools")}
-              fetchPriority="high"
-            />
-          </Link>
-          <Link
-            to="/products/umuhanda-prep"
-            className="absolute end-0 bottom-0 block w-[31%] overflow-hidden rounded-[1.1rem] border-[5px] border-deep bg-page shadow-[0_24px_50px_-16px_rgb(11_27_58/0.5)]"
-          >
-            <img
-              src="/img/umuhanda-prep-phone.webp"
-              width={640}
-              height={1385}
-              alt={t("Umuhanda Prep, our driving theory practice app, on a phone")}
-            />
-          </Link>
-          <figcaption className="mt-4 max-w-[60%] text-sm text-body">
-            {t("Two products we are building: Educatum for schools and Umuhanda Prep for learner drivers.")}
-          </figcaption>
+          {shows("educatum") && (
+            <Link
+              to="/products/educatum"
+              className="block overflow-hidden rounded-xl border border-line bg-page shadow-[0_24px_60px_-24px_rgb(11_27_58/0.35)]"
+            >
+              <img
+                src="/img/educatum-desktop.webp"
+                width={1280}
+                height={800}
+                alt={t("Educatum, our assessment platform for schools")}
+                fetchPriority="high"
+              />
+            </Link>
+          )}
+          {shows("umuhanda-prep") && (
+            <Link
+              to="/products/umuhanda-prep"
+              className="absolute end-0 bottom-0 block w-[31%] overflow-hidden rounded-[1.1rem] border-[5px] border-deep bg-page shadow-[0_24px_50px_-16px_rgb(11_27_58/0.5)]"
+            >
+              <img
+                src="/img/umuhanda-prep-phone.webp"
+                width={640}
+                height={1385}
+                alt={t("Umuhanda Prep, our driving theory practice app, on a phone")}
+              />
+            </Link>
+          )}
+          {shows("educatum") && shows("umuhanda-prep") && (
+            <figcaption className="mt-4 max-w-[60%] text-sm text-body">
+              {t("Two products we are building: Educatum for schools and Umuhanda Prep for learner drivers.")}
+            </figcaption>
+          )}
         </figure>
       </div>
     </section>
@@ -81,44 +94,32 @@ function Services() {
   );
 }
 
+/** The first products in the dashboard's order; the products page has the rest. */
+const HOME_PRODUCTS = 4;
+
 function Products() {
+  const saved = useSavedProducts();
+  const products = listings(saved.data);
+  if (!products.length) return null;
   return (
     <section className="bg-deep text-white">
       <div className="wrap py-20 sm:py-28">
         <h2 className="h2 max-w-[18ch]">{t("Made here, for problems we see here")}</h2>
         <p className="mt-5 max-w-[58ch] text-lg text-white/80">
-          {t("We also build our own products. Both are designed for phones and weak internet, and both are available in Kinyarwanda.")}
+          {t("We also build our own products, designed for phones and weak internet.")}
         </p>
         <div className="mt-12 grid gap-8 lg:grid-cols-2">
-          {PRODUCTS.map((p) => (
-            <article key={p.slug} className="flex flex-col overflow-hidden rounded-2xl bg-white/[0.07]">
-              <img
-                src={p.image.src}
-                width={p.image.width}
-                height={p.image.height}
-                alt={t(p.image.alt)}
-                loading="lazy"
-                className="aspect-[1280/600] w-full object-cover object-top"
-              />
-              <div className="flex flex-1 flex-col items-start p-7">
-                <InDevelopment dark />
-                <h3 className="display mt-4 text-3xl">{t(p.name)}</h3>
-                <p className="mt-3 flex-1 text-white/80">{t(p.summary)}</p>
-                <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
-                  <Link to={`/products/${p.slug}#interest`} className="btn-light">
-                    {t(p.form.button)}
-                  </Link>
-                  <Link
-                    to={`/products/${p.slug}`}
-                    className="py-2 font-semibold underline decoration-white/40 underline-offset-4 hover:decoration-white"
-                  >
-                    {t("See how it works")}<span className="sr-only">: {t(p.name)}</span>
-                  </Link>
-                </div>
-              </div>
-            </article>
+          {products.slice(0, HOME_PRODUCTS).map((p) => (
+            <ProductCard key={p.slug} product={p} dark />
           ))}
         </div>
+        {products.length > HOME_PRODUCTS && (
+          <p className="mt-10">
+            <Link to="/products" className="btn-light">
+              {t("All products")}
+            </Link>
+          </p>
+        )}
       </div>
     </section>
   );
@@ -222,6 +223,7 @@ export default function Home() {
       <Hero />
       <Services />
       <Products />
+      <ClientStories />
       <Academy />
       <Process />
       <Models />

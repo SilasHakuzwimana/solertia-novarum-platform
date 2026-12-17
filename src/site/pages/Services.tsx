@@ -1,3 +1,4 @@
+import { ClientStories } from "../Stories";
 import { Link } from "react-router-dom";
 import { SERVICE_AREAS, TECHNOLOGIES, type ServiceArea } from "../content";
 import { Checks, ClosingCall, PageHeader, TextLink } from "../ui";
@@ -65,6 +66,7 @@ export function ServicePage({ area }: { area: ServiceArea }) {
         </aside>
       </div>
       {area.slug === "software-development" && <Technologies />}
+      <ClientStories service={area.slug} />
       <ClosingCall to={start} />
     </>
   );

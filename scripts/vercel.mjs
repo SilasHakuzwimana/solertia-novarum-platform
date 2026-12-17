@@ -51,6 +51,8 @@ if (!security["content-security-policy"]) throw new Error("Security headers are 
 // --- Addresses ---
 const html = fs.readdirSync(pages, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith("/index.html"));
 const languages = html.map((f) => path.dirname(f)).filter((d) => fs.existsSync(path.join(pages, d, "404.html")));
+const prefixes = languages.filter((d) => d !== ".");
+const SLUG = "[a-z0-9]+(?:-[a-z0-9]+)*"; // as PRODUCT_PATH in src/site/catalog.ts
 fs.writeFileSync(
   path.join(out, "config.json"),
   JSON.stringify(
@@ -61,8 +63,12 @@ fs.writeFileSync(
         { src: "/assets/.*", headers: { "cache-control": "public, max-age=31536000, immutable" }, continue: true },
         { src: "^/(.+)/$", status: 308, headers: { Location: "/$1" } },
         { src: "^/api(?:/.*)?$", dest: "/api" },
+        { src: "^/products-sitemap\\.xml$", dest: "/api" },
         { src: "^/(?:admin|register|verify-email|login)$", dest: "/app.html" },
         { handle: "filesystem" },
+        // Products added in the dashboard have no page of their own: one page loads any of them
+        { src: `^/(${prefixes.join("|")})/products/${SLUG}$`, dest: "/$1/product.html" },
+        { src: `^/products/${SLUG}$`, dest: "/product.html" },
         { src: `^/(${languages.join("|")})(?:/.*)?$`, dest: "/$1/404.html", status: 404 },
         { src: "/.*", dest: "/404.html", status: 404 },
       ],

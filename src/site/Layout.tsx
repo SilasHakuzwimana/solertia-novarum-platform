@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Check, Languages, Menu, X } from "lucide-react";
-import { COMPANY, COURSES, PRODUCTS, SERVICE_AREAS, whatsapp } from "./content";
+import { PRODUCT_PATH, listings } from "./catalog";
+import { COMPANY, COURSES, SERVICE_AREAS, whatsapp } from "./content";
+import { useSavedProducts } from "./live";
 import Announcement from "./Announcement";
 import { isPage, metaFor } from "./meta";
 import { SocialIcons } from "./social";
@@ -27,7 +29,7 @@ function LanguageMenu() {
   const { pathname } = useLocation();
   const menu = useRef<HTMLDetailsElement>(null);
   const current = LANGUAGES.find((l) => l.code === currentLanguage())!;
-  const known = isPage(pathname) ? pathname : "/";
+  const known = isPage(pathname) || PRODUCT_PATH.test(pathname) ? pathname : "/";
 
   useEffect(() => {
     const close = (e: Event) => {
@@ -177,7 +179,11 @@ function FooterList({ title, links }: { title: string; links: { to: string; labe
   );
 }
 
+const FOOTER_PRODUCTS = 5;
+
 function Footer() {
+  const saved = useSavedProducts();
+  const products = listings(saved.data);
   return (
     <footer className="bg-deep text-white">
       <div className="wrap grid gap-10 py-16 sm:grid-cols-2 lg:grid-cols-[1.6fr_1.2fr_1fr_1fr_1fr]">
@@ -207,7 +213,10 @@ function Footer() {
         />
         <FooterList
           title="Products"
-          links={PRODUCTS.map((p) => ({ to: `/products/${p.slug}`, label: p.name }))}
+          links={[
+            ...products.slice(0, FOOTER_PRODUCTS).map((p) => ({ to: `/products/${p.slug}`, label: p.name })),
+            ...(products.length > FOOTER_PRODUCTS ? [{ to: "/products", label: "All products" }] : []),
+          ]}
         />
         <FooterList
           title="Academy"
@@ -272,7 +281,8 @@ function usePageChange() {
   const { pathname, hash } = useLocation();
   const first = useRef(true);
   useEffect(() => {
-    document.title = metaFor(pathname).title;
+    // A product added in the dashboard names its own page once its text arrives
+    if (isPage(pathname) || !PRODUCT_PATH.test(pathname)) document.title = metaFor(pathname).title;
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
     else if (!first.current) window.scrollTo({ top: 0, behavior: "instant" });
     if (!first.current) document.getElementById("main")?.focus({ preventScroll: true });

@@ -8,6 +8,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { StaticRouter } from "react-router-dom";
 import App from "../src/App";
+import { CATEGORIES } from "../src/site/catalog";
 import { MESSAGES } from "../src/site/checks";
 import { LANGUAGES, setLanguage, type Dictionary } from "../src/site/i18n";
 import { JOB_TYPES, PLAN_GROUPS } from "../src/site/pricing";
@@ -27,7 +28,7 @@ function collect(): string[] {
     renderToString(createElement(StaticRouter, { location: url }, createElement(App)));
   }
   setLanguage("en");
-  ["Your subject", ...JOB_TYPES].forEach((s) => keys.add(s));
+  ["Your subject", "All", ...JOB_TYPES, ...CATEGORIES.map((c) => c.name)].forEach((s) => keys.add(s));
   for (const g of PLAN_GROUPS) for (const p of g.plans) keys.add(p.unit);
   for (const q of QUESTIONS) [q.prompt, q.why, ...q.options].forEach((s) => keys.add(s));
   Object.entries(LEVELS).flat().forEach((s) => keys.add(s));
@@ -42,7 +43,7 @@ function collect(): string[] {
       keys.add(JSON.parse(s));
   const forms = sources.map((f) => fs.readFileSync(f, "utf8")).join("\n");
   for (const block of forms.matchAll(/success=\{\{([\s\S]*?)\}\}/g))
-    for (const [, s] of block[1].matchAll(/(?:title|text):\s*("(?:[^"\\]|\\.)*")/g)) keys.add(JSON.parse(s));
+    for (const [s] of block[1].matchAll(/"(?:[^"\\]|\\.)*"/g)) keys.add(JSON.parse(s));
   for (const [, s] of forms.matchAll(/setProblem\((?:reply\.error \?\? )?("(?:[^"\\]|\\.)+")/g))
     keys.add(JSON.parse(s));
   const controller = fs.readFileSync("src/controllers/submission.controller.ts", "utf8");
