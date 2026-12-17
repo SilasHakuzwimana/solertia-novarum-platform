@@ -18,6 +18,7 @@ import siteRoutes from "./routes/site.routes";
 import statsRoutes from "./routes/stats.routes";
 import { sameSiteOnly } from "./middleware/auth.middleware";
 import { apiLimiter } from "./middleware/rate-limit";
+import { readCatalog } from "./services/catalog.service";
 import { isDatabaseConnected, isDev } from "./services/database.service";
 
 export const app = express();
@@ -68,6 +69,22 @@ app.get("/api/health", (_req, res) => {
     database: isDatabaseConnected() ? "connected" : "unavailable",
     timestamp: new Date().toISOString(),
   });
+});
+
+// Products added in the dashboard, which the build could not know. robots.txt points here.
+app.get("/products-sitemap.xml", async (req, res, next) => {
+  try {
+    const site = (process.env.SITE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+    const urls = (await readCatalog())
+      .filter((p) => p.details && p.status !== "hidden")
+      .map((p) => `  <url><loc>${site}/products/${p.slug}</loc></url>`);
+    res.set("Cache-Control", "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400");
+    res.type("application/xml").send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`,
+    );
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.use("/api", (_req, res, next) => {

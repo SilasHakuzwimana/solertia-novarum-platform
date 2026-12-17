@@ -1,7 +1,22 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../middleware/auth.middleware";
-import { getRates, readSetting, writeSetting } from "../services/site-settings";
+import { background } from "../services/background";
+import {
+  countDownload,
+  createProduct,
+  deleteProduct,
+  downloadCounts,
+  findProduct,
+  readCatalog,
+  reorderProducts,
+  updateProduct,
+  type SaveResult,
+} from "../services/catalog.service";
+import { productSchema, publicStories, storiesSchema } from "../services/content-schemas";
+import { getDbPool, isDatabaseConnected } from "../services/database.service";
+import { getRates, pruneImages, readSetting, writeSetting } from "../services/site-settings";
+import { SLUG, summarize, toPublic, type Story } from "../site/catalog";
 import { describeErrors } from "../services/validation";
 import { sanitize } from "../site/checks";
 import { NETWORKS, isProfile, type Network } from "../site/social";
@@ -38,7 +53,7 @@ const socialSchema = z
   .transform((links) => Object.fromEntries(Object.entries(links).filter(([, address]) => address)));
 
 router.get("/social", async (_req, res) => {
-  res.json({ success: true, data: await readSetting("social", {}) });
+  shared(res).json({ success: true, data: await readSetting("social", {}) });
 });
 
 router.get("/prices", async (_req, res) => {
@@ -57,13 +72,134 @@ router.get("/admin/jobs", requireAdmin, async (_req, res) => {
   res.json({ success: true, data: await readSetting<Job[]>("jobs", []) });
 });
 
-for (const [key, schema] of [["prices", pricesSchema], ["jobs", jobsSchema], ["social", socialSchema]] as const)
+/**
+ * Public answers may be kept by the host's cache for a minute, so a busy site does not ask the database
+ * on every visit. Changes made in the dashboard therefore show within about a minute.
+ */
+const shared = (res: express.Response) =>
+  res.set("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=600");
+
+// Short summaries of every product, for lists. Hidden ones are named, so the site can hide those it was built with.
+router.get("/products", async (_req, res) => {
+  shared(res).json({ success: true, data: (await readCatalog()).map(({ version: _, ...e }) => summarize(e)) });
+});
+
+router.get("/products/:slug", async (req, res) => {
+  const found = await findProduct(req.params.slug);
+  if (!found) return void res.status(404).json({ success: false, error: "Not found" });
+  const { version: _, ...entry } = found.entry;
+  shared(res).json({ success: true, data: toPublic(entry) });
+});
+
+// Counts the download, then sends the browser to the file. Only addresses saved in the dashboard, so it cannot
+// be used to send people elsewhere.
+router.get("/products/:slug/download/:file", async (req, res) => {
+  const found = await findProduct(req.params.slug);
+  const file = found?.entry.downloads.find((d) => d.id === req.params.file);
+  if (!file) return void res.status(404).json({ success: false, error: "Not found" });
+  if (req.method === "GET") background(countDownload(found!.slug, file.id, req.get("user-agent")));
+  res.redirect(302, file.url);
+});
+
+router.get("/admin/products", requireAdmin, async (_req, res) => {
+  const [products, counts] = await Promise.all([readCatalog(), downloadCounts()]);
+  res.json({ success: true, data: { products, counts } });
+});
+
+const saved = (res: express.Response, result: SaveResult, status = 200) => {
+  if (result.ok === false) return void res.status(result.status).json({ success: false, error: result.error });
+  background(pruneImages());
+  res.status(status).json({ success: true, data: result.product });
+};
+
+router.post("/admin/products", requireAdmin, async (req, res) => {
+  const parsed = productSchema.safeParse(req.body?.value);
+  if (!parsed.success) return void res.status(400).json({ success: false, ...describeErrors(parsed.error) });
+  saved(res, await createProduct(parsed.data), 201);
+});
+
+router.put("/admin/products/:slug", requireAdmin, async (req, res) => {
+  const parsed = productSchema.safeParse(req.body?.value);
+  const version = Number(req.body?.version);
+  if (!parsed.success) return void res.status(400).json({ success: false, ...describeErrors(parsed.error) });
+  if (!Number.isInteger(version) || version < 0)
+    return void res.status(400).json({ success: false, error: "Reload the product, then try again." });
+  saved(res, await updateProduct(req.params.slug, parsed.data, version));
+});
+
+router.delete("/admin/products/:slug", requireAdmin, async (req, res) => {
+  const deleted = await deleteProduct(req.params.slug);
+  if (deleted === null)
+    return void res.status(503).json({ success: false, error: "The database is unavailable. Nothing was saved." });
+  if (!deleted)
+    return void res.status(404).json({ success: false, error: "Only products added in the dashboard can be deleted. Hide the others." });
+  background(pruneImages());
+  res.json({ success: true });
+});
+
+const orderSchema = z.array(z.string().regex(SLUG)).max(1000);
+router.put("/admin/products-order", requireAdmin, async (req, res) => {
+  const parsed = orderSchema.safeParse(req.body?.slugs);
+  if (!parsed.success) return void res.status(400).json({ success: false, error: "Reload the list, then try again." });
+  if (!(await reorderProducts(parsed.data)))
+    return void res.status(503).json({ success: false, error: "The database is unavailable. Nothing was saved." });
+  res.json({ success: true });
+});
+
+router.get("/stories", async (_req, res) => {
+  shared(res).json({ success: true, data: publicStories(await readSetting<Story[]>("stories", [])) });
+});
+
+router.get("/admin/stories", requireAdmin, async (_req, res) => {
+  res.json({ success: true, data: await readSetting<Story[]>("stories", []) });
+});
+
+const SCHEMAS = { prices: pricesSchema, jobs: jobsSchema, social: socialSchema, stories: storiesSchema };
+for (const [key, schema] of Object.entries(SCHEMAS))
   router.post(`/${key}`, requireAdmin, async (req, res) => {
-    const parsed = schema.safeParse(req.body?.value);
+    const parsed = (schema as z.ZodType).safeParse(req.body?.value);
     if (!parsed.success) return void res.status(400).json({ success: false, ...describeErrors(parsed.error) });
     if (!(await writeSetting(key, parsed.data)))
       return void res.status(503).json({ success: false, error: "The database is unavailable. Nothing was saved." });
+    if (key === "stories") background(pruneImages());
     res.json({ success: true, data: parsed.data });
   });
+
+/** The first bytes of each picture format we keep, so a file cannot pretend to be a picture. */
+const SIGNATURES: Record<string, (b: Buffer) => boolean> = {
+  "image/webp": (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP",
+  "image/png": (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  "image/jpeg": (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+};
+
+// The dashboard shrinks pictures before sending them, so this limit is only a safeguard
+router.post(
+  "/images",
+  requireAdmin,
+  express.raw({ type: Object.keys(SIGNATURES), limit: "4mb" }),
+  async (req, res) => {
+    const type = req.get("content-type")?.split(";")[0].trim() ?? "";
+    if (!Buffer.isBuffer(req.body) || !SIGNATURES[type]?.(req.body))
+      return void res.status(400).json({ success: false, error: "Choose a JPEG, PNG or WebP picture." });
+    if (!isDatabaseConnected())
+      return void res.status(503).json({ success: false, error: "The database is unavailable. Nothing was saved." });
+    const { rows } = await getDbPool().query("INSERT INTO site_images (mime, data) VALUES ($1, $2) RETURNING id", [
+      type,
+      req.body,
+    ]);
+    res.status(201).json({ success: true, data: { src: `/api/site/images/${rows[0].id}` } });
+  },
+);
+
+router.get("/images/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || !isDatabaseConnected())
+    return void res.status(404).json({ success: false, error: "Not found" });
+  const { rows } = await getDbPool().query("SELECT mime, data FROM site_images WHERE id = $1", [id]);
+  if (!rows[0]) return void res.status(404).json({ success: false, error: "Not found" });
+  // An id is never reused, so browsers and the host's cache may keep the picture for good
+  res.set("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable");
+  res.type(rows[0].mime).send(rows[0].data);
+});
 
 export default router;

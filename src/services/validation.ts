@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SLUG } from "../site/catalog";
 import { MESSAGES, isEmail, isLink, oneLine, sanitize } from "../site/checks";
 import { COURSES, INTERNSHIPS, MAIN_PROGRAMS, SERVICE_OPTIONS } from "../site/content";
 import { HOME_COUNTRY } from "../site/countries";
@@ -80,7 +81,8 @@ export const leadSchema = z
     ...contact,
     locale,
     kind: z.enum(["contact", "product", "career"]).default("contact"),
-    product: z.enum(["umuhanda-prep", "educatum"]).optional(),
+    // Checked against the products the site shows when the form arrives
+    product: z.string().max(60).regex(SLUG, "Choose a product.").optional(),
     fullName: name,
     email,
     organization: text(255),
@@ -102,7 +104,9 @@ export const leadSchema = z
   .refine((v) => v.kind !== "product" || v.product, { message: "Choose a product.", path: ["product"] })
   .refine((v) => v.kind === "product" || v.subject.length >= 2, { message: MESSAGES.required, path: ["subject"] })
   .refine((v) => v.kind === "product" || v.message.length >= 5, { message: MESSAGES.message, path: ["message"] })
-  .transform(withPhone);
+  .transform(withPhone)
+  // Filled in from the product list before the lead is saved
+  .transform((v) => ({ ...v, productName: "", productAvailable: false }));
 
 const STATUS = ["pending", "in-review", "approved", "completed", "rejected"] as const;
 

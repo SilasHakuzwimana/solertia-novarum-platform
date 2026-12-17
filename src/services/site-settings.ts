@@ -1,3 +1,4 @@
+import { productImageSources } from "./catalog.service";
 import { CURRENCIES, type Rates } from "../site/pricing";
 import { background } from "./background";
 import { getDbPool, isDatabaseConnected, isDev } from "./database.service";
@@ -22,6 +23,19 @@ export async function writeSetting(key: string, value: unknown): Promise<boolean
     [key, JSON.stringify(value)],
   );
   return true;
+}
+
+const IMAGE_ID = /\/api\/site\/images\/(\d+)/g;
+
+/** Deletes uploaded pictures that no product or story uses, once a day has passed to save the page that uses them. */
+export async function pruneImages() {
+  if (!isDatabaseConnected()) return;
+  const [products, stories] = await Promise.all([productImageSources(), readSetting("stories", [])]);
+  const used = [...(products + JSON.stringify(stories)).matchAll(IMAGE_ID)].map((m) => Number(m[1]));
+  await getDbPool().query(
+    "DELETE FROM site_images WHERE created_at < NOW() - INTERVAL '1 day' AND NOT (id = ANY($1::int[]))",
+    [used],
+  );
 }
 
 const RATES_URL = process.env.RATES_URL || "https://open.er-api.com/v6/latest/USD"; // updated daily, no key

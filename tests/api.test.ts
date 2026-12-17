@@ -211,6 +211,118 @@ test("admin signs in, works through records and signs out", { skip }, async () =
   assert.equal((await call("/api/auth/check", undefined, { token })).status, 401);
 });
 
+test("products and client stories are managed in the dashboard", { skip }, async () => {
+  const token = await signIn();
+  const file = {
+    id: "win64abcd",
+    platform: "windows",
+    label: "64-bit installer",
+    url: "https://downloads.example.com/swift/1.2.0/swift-setup.exe",
+    version: "1.2.0",
+    size: 48_200_000,
+    sha256: "a".repeat(64),
+  };
+  const swift = {
+    slug: "swift-files",
+    status: "available",
+    category: "utilities",
+    details: {
+      name: "Swift Files",
+      tagline: "Move files between phone and computer.",
+      summary: "Send photos and documents across your own Wi-Fi, without cables or internet.",
+      audience: "For anyone with a phone and a computer",
+      features: [{ title: "No internet", text: "Works on your own network." }],
+      image: null,
+    },
+    downloads: [file],
+  };
+  assert.equal((await call("/api/site/admin/products", { value: swift })).status, 401);
+  assert.equal((await call("/api/site/admin/products")).status, 401);
+
+  // Each product is saved on its own; nobody overwrites a change they have not seen
+  assert.equal((await call("/api/site/admin/products", { value: swift }, { token })).status, 201);
+  assert.equal((await call("/api/site/admin/products", { value: swift }, { token })).status, 409);
+  const educatum = { slug: "educatum", status: "available", link: "https://educatum.example", category: "education" };
+  const put = (slug: string, value: object, version: number) =>
+    call(`/api/site/admin/products/${slug}`, { value, version }, { token, method: "PUT" });
+  assert.equal((await put("educatum", educatum, 0)).data.data.version, 1);
+  assert.equal((await put("educatum", { ...educatum, link: "" }, 0)).status, 409);
+  assert.equal((await put("umuhanda-prep", { slug: "umuhanda-prep", status: "hidden", category: "education" }, 0)).status, 200);
+  const order = { slugs: ["swift-files", "educatum", "umuhanda-prep"] };
+  assert.equal((await call("/api/site/admin/products-order", order, { token, method: "PUT" })).status, 200);
+
+  const list = await fetch(`${base}/api/site/products`);
+  assert.match(list.headers.get("cache-control") ?? "", /s-maxage=60/, "the host may cache what visitors read");
+  const shown = (await list.json()).data;
+  assert.deepEqual(
+    shown.map((p: any) => [p.slug, p.status, p.platforms]),
+    [["swift-files", "available", ["windows"]], ["educatum", "available", ["web"]], ["umuhanda-prep", "hidden", []]],
+  );
+  assert.equal(shown[0].details.features, undefined, "lists leave out what only the product page needs");
+  const page = (await call("/api/site/products/swift-files")).data.data;
+  assert.equal(page.downloads[0].url, undefined, "file addresses stay behind the counting link");
+  assert.equal((await call("/api/site/products/umuhanda-prep")).status, 404);
+  assert.match(await (await fetch(`${base}/products-sitemap.xml`)).text(), /\/products\/swift-files</);
+
+  // Downloads go through a redirect that counts people, not robots
+  const download = (agent: string, method = "GET") =>
+    fetch(`${base}/api/site/products/swift-files/download/${file.id}`, { method, redirect: "manual", headers: { "User-Agent": agent } });
+  const sent = await download("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  assert.equal(sent.status, 302);
+  assert.equal(sent.headers.get("location"), file.url);
+  await download("Googlebot/2.1");
+  await download("Mozilla/5.0", "HEAD");
+  assert.equal((await fetch(`${base}/api/site/products/swift-files/download/nope`, { redirect: "manual" })).status, 404);
+  let counted;
+  for (let i = 0; i < 20 && !counted; i++) {
+    counted = (await call("/api/site/admin/products", undefined, { token })).data.data.counts["swift-files"]?.[file.id];
+    if (!counted) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.deepEqual(counted, { recent: 1, total: 1 });
+
+  // Interest only in products visitors can see, named in the inbox
+  const person = { kind: "product", fullName: "Jean Bosco", email: "jean@example.com" };
+  assert.equal((await call("/api/leads", { ...person, product: "umuhanda-prep" })).status, 400);
+  assert.equal((await call("/api/leads", { ...person, product: "no-such-thing" })).status, 400);
+  assert.equal((await call("/api/leads", { ...person, product: "swift-files" })).status, 201);
+  const lead = (await db.query("SELECT product, subject FROM leads WHERE email = $1", [person.email])).rows[0];
+  assert.deepEqual(lead, { product: "swift-files", subject: "Swift Files" });
+
+  // A new address keeps the counts; products from the code can only be hidden
+  assert.equal((await put("swift-files", { ...swift, slug: "swift-share" }, 1)).status, 200);
+  const renamed = (await call("/api/site/admin/products", undefined, { token })).data.data;
+  assert.equal(renamed.counts["swift-share"][file.id].total, 1);
+  assert.equal((await put("swift-share", { ...swift, slug: "educatum" }, 2)).status, 409);
+  assert.equal((await call("/api/site/admin/products/educatum", undefined, { token, method: "DELETE" })).status, 404);
+  assert.equal((await call("/api/site/admin/products/swift-share", undefined, { token, method: "DELETE" })).status, 200);
+  assert.equal((await call("/api/site/products/swift-share")).status, 404);
+
+  // Pictures: only real ones, only from staff, kept by the browser for good
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const upload = (body: Buffer, type: string, cookie?: string) =>
+    fetch(`${base}/api/site/images`, { method: "POST", headers: { "Content-Type": type, ...(cookie ? { Cookie: cookie } : {}) }, body });
+  assert.equal((await upload(png, "image/png")).status, 401);
+  assert.equal((await upload(Buffer.from("<svg onload=alert(1)>"), "image/png", token)).status, 400);
+  const stored = await upload(png, "image/png", token);
+  assert.equal(stored.status, 201);
+  const { src } = (await stored.json()).data;
+  const image = await fetch(base + src);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  assert.match(image.headers.get("cache-control") ?? "", /immutable/);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+  assert.equal((await fetch(`${base}/api/site/images/999999`)).status, 404);
+
+  const story = { id: "abcd1234", quote: "They finished on time and trained our staff.", name: "Aline", published: true };
+  const draft = { ...story, id: "draft1", photo: { src, width: 1, height: 1, alt: "" }, published: false };
+  assert.equal((await call("/api/site/stories", { value: [story] })).status, 401);
+  assert.equal((await call("/api/site/stories", { value: [story, draft] }, { token })).status, 200);
+  assert.deepEqual((await call("/api/site/stories")).data.data.map((s: any) => s.id), ["abcd1234"]);
+  assert.equal((await call("/api/site/admin/stories", undefined, { token })).data.data.length, 2);
+});
+
 test("input is cleaned, and answers outside our lists are refused", { skip }, async () => {
   const base = { fullName: "Aline\u202E\u0000  Uwase", email: "clean@example.com", subject: "My own subject" };
   const lead = (extra: object) => call("/api/leads", { ...base, message: "Hello there", ...extra });

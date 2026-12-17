@@ -274,6 +274,8 @@ export const VALUES = [
 
 export interface Product {
   slug: "umuhanda-prep" | "educatum";
+  /** Until changed in the dashboard. An id from CATEGORIES in catalog.ts. */
+  category: "education";
   name: string;
   tagline: string;
   summary: string;
@@ -289,6 +291,7 @@ export interface Product {
 export const PRODUCTS: Product[] = [
   {
     slug: "umuhanda-prep",
+    category: "education",
     name: "Umuhanda Prep",
     tagline: "Practise the provisional driving licence theory test, even offline.",
     summary:
@@ -345,6 +348,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     slug: "educatum",
+    category: "education",
     name: "Educatum",
     tagline: "Skillful assessment for a new generation.",
     summary:

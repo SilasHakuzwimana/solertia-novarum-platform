@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { getDbPool, isDatabaseConnected, isDev, memory } from "../services/database.service";
 import { background } from "../services/background";
 import EmailService from "../services/email.service";
+import { findProduct } from "../services/catalog.service";
 import {
   applicationSchema,
   describeErrors,
@@ -27,6 +28,8 @@ interface Resource<S extends z.ZodType> {
   /** Name shown in the notification subject and the confirmation greeting. */
   person: (v: z.infer<S>) => string;
   confirmation: (v: z.infer<S>) => Confirmation;
+  /** Checks that need the database, after the form passed the schema: the value to save, or errors by field. */
+  prepare?: (v: z.infer<S>) => Promise<z.infer<S> | { fields: Record<string, string> }>;
 }
 
 let memoryId = 0;
@@ -65,7 +68,12 @@ export function submissionController<S extends z.ZodType>(r: Resource<S>) {
     const parsed = r.schema.safeParse(req.body ?? {});
     if (!parsed.success)
       return void res.status(400).json({ success: false, ...describeErrors(parsed.error) });
-    const value = parsed.data;
+    const prepared = r.prepare ? await r.prepare(parsed.data) : parsed.data;
+    if (prepared && typeof prepared === "object" && "fields" in prepared) {
+      const { fields } = prepared as { fields: Record<string, string> };
+      return void res.status(400).json({ success: false, error: Object.values(fields)[0], fields });
+    }
+    const value = prepared as z.infer<S>;
     const row = r.toRow(value);
 
     const saved = await save(r.table, row).catch((err) => {
@@ -206,12 +214,16 @@ export const applications = submissionController({
   }),
 });
 
-const PRODUCT_NAMES = { "umuhanda-prep": "Umuhanda Prep", educatum: "Educatum" } as const;
-
 export const leads = submissionController({
   table: "leads",
   label: "Message",
   schema: leadSchema,
+  prepare: async (v) => {
+    if (v.kind !== "product" || !v.product) return v;
+    const product = await findProduct(v.product);
+    if (!product) return { fields: { product: "Choose a product." } };
+    return { ...v, productName: product.name, productAvailable: product.status === "available" };
+  },
   toRow: (v) => ({
     locale: v.locale,
     kind: v.kind,
@@ -221,16 +233,23 @@ export const leads = submissionController({
     phone: v.phone || null,
     organization: v.organization || null,
     role: v.role || null,
-    subject: v.subject || null,
+    // The inbox shows it, also for products that are later removed
+    subject: v.productName || v.subject || null,
     message: v.message || null,
     link: v.link || null,
   }),
   person: (v) => v.fullName,
   confirmation: (v) =>
-    v.kind === "product" && v.product
+    v.kind === "product" && v.productAvailable
+      ? {
+          subject: "We received your message",
+          values: { product: v.productName },
+          paragraphs: ["We will contact you about {product} using the details you gave."],
+        }
+      : v.kind === "product"
       ? {
           subject: "You are on the {product} list",
-          values: { product: PRODUCT_NAMES[v.product] },
+          values: { product: v.productName },
           paragraphs: [
             "Thank you for your interest in {product}. It is still in development.",
             "We will contact you when there is something for you to try.",
