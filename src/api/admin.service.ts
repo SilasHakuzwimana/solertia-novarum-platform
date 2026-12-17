@@ -136,6 +136,11 @@ export class AdminService {
     });
   }
 
+  /** Asks pawaPay about the order's mobile money payment; issues the keys if it arrived. */
+  static checkPayment(id: number): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/orders/admin/${id}/check`, { method: "POST" });
+  }
+
   static cancelOrder(id: number): Promise<any> {
     return apiClient.fetchWithTimeout(`/api/orders/admin/${id}/cancel`, { method: "POST" });
   }

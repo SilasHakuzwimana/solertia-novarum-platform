@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, KeyRound, Search } from "lucide-react";
 import { AdminService } from "../../api/admin.service";
 import { PAYMENT_METHODS } from "../../site/catalog";
+import { paymentFailure } from "../../site/payment-failures";
 import { CLEAR, Status, danger, input, primary, quiet, type Result } from "./form-kit";
 
 interface Order {
@@ -104,6 +105,28 @@ function OrderRow({ order, reload }: { order: Order; reload: () => void }) {
           : { ok: false, text: `Renewed until ${day(renewed.expires)}, but the email did not go out. Tell the customer.` },
       );
     else setIssued({ keys, emailed });
+  };
+  const check = async () => {
+    setBusy(true);
+    const res = await AdminService.checkPayment(order.id);
+    setBusy(false);
+    if (res.status !== 200) return setResult(failure(res));
+    const { deposit, paid, keys, renewed, emailed } = res.data.data;
+    if (paid && renewed)
+      return setResult(
+        emailed
+          ? { ok: true, text: `Paid. Renewed until ${day(renewed.expires)}, and the customer was told by email.` }
+          : { ok: false, text: `Paid. Renewed until ${day(renewed.expires)}, but the email did not go out. Tell the customer.` },
+      );
+    if (paid) return setIssued({ keys, emailed });
+    if (deposit.status === "COMPLETED") return reload(); // confirmed already, by the callback or the customer's page
+    setResult(
+      ["FAILED", "REJECTED"].includes(deposit.status)
+        ? { ok: false, text: `Not paid: ${deposit.failureCode ?? deposit.status}. ${paymentFailure(deposit.failureCode, "en")}` }
+        : deposit.status === "IN_RECONCILIATION"
+          ? { ok: false, text: "pawaPay is still checking this payment, or the amount did not match. Look it up in the pawaPay dashboard." }
+          : { ok: true, text: `Still waiting for the customer (${deposit.status}). Check again in a few minutes.` },
+    );
   };
   const cancel = async () => {
     if (!confirm(`Cancel order ${order.reference}? Do this only if no money arrived.`)) return;
@@ -216,6 +239,11 @@ function OrderRow({ order, reload }: { order: Order; reload: () => void }) {
           <button type="button" disabled={busy || transaction.trim().length < 3} onClick={paid} className={primary}>
             {busy ? "Working…" : "Mark as paid and send keys"}
           </button>
+          {order.deposit && (
+            <button type="button" disabled={busy} onClick={check} className={quiet}>
+              Check with pawaPay
+            </button>
+          )}
           <button type="button" disabled={busy} onClick={cancel} className={danger}>
             Cancel order
           </button>

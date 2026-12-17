@@ -14,6 +14,7 @@ import {
   activate,
   cancelOrder,
   changeLicence,
+  checkOrderPayment,
   confirmPayment,
   createOrder,
   deactivate,
@@ -235,6 +236,26 @@ orders.post("/admin/:id/paid", requireAdmin, async (req, res) => {
     const emailed = await deliver(confirmed);
     // The keys are shown once, so staff can pass them on if the email did not arrive
     res.json({ success: true, data: { order, keys, renewed, emailed } });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+/** Asks pawaPay now. When the money arrived, the keys are emailed and, as when marking paid, shown once. */
+orders.post("/admin/:id/check", requireAdmin, async (req, res) => {
+  try {
+    const { status, failureCode, confirmed } = await checkOrderPayment(idOf(req));
+    const emailed = confirmed ? await deliver(confirmed) : false;
+    res.json({
+      success: true,
+      data: {
+        deposit: { status, failureCode },
+        paid: Boolean(confirmed),
+        keys: confirmed?.keys ?? [],
+        renewed: confirmed?.renewed ?? null,
+        emailed,
+      },
+    });
   } catch (err) {
     fail(res, err);
   }

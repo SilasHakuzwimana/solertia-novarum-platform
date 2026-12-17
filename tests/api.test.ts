@@ -461,6 +461,20 @@ test("paid products are ordered, paid by mobile money or by hand, and their keys
   assert.equal((await db.query("SELECT COUNT(*)::int AS n FROM licences WHERE order_id = $1", [paid.id])).rows[0].n, 2);
   assert.equal((await call(`/api/orders/${reference}/payment`)).data.data.status, "paid");
 
+  // A customer who closed the page, with no callback: staff ask pawaPay from the dashboard
+  const quiet = (await call("/api/orders", { ...buyer, method: "mtn-momo" })).data.data;
+  const quietId = (await db.query("SELECT id FROM orders WHERE reference = $1", [quiet.reference])).rows[0].id;
+  assert.equal((await call(`/api/orders/admin/${quietId}/check`, {})).status, 401);
+  const notYet = (await call(`/api/orders/admin/${quietId}/check`, {}, { token })).data.data;
+  assert.deepEqual([notYet.paid, notYet.deposit.status], [false, "PROCESSING"]);
+  deposits.get((await lastDeposit(quiet.reference)).id)!.status = "COMPLETED";
+  const found = (await call(`/api/orders/admin/${quietId}/check`, {}, { token })).data.data;
+  assert.equal(found.paid, true);
+  assert.equal(found.keys.length, 1);
+  assert.equal((await db.query("SELECT status FROM orders WHERE id = $1", [quietId])).rows[0].status, "paid");
+  const twice = (await call(`/api/orders/admin/${quietId}/check`, {}, { token })).data.data;
+  assert.deepEqual([twice.paid, twice.keys], [false, []], "keys are issued once");
+
   // A declined prompt can be sent again
   const declined = (await call("/api/orders", { ...buyer, phone: "0783456039", method: "mtn-momo" })).data.data;
   const first = (await lastDeposit(declined.reference)).id;

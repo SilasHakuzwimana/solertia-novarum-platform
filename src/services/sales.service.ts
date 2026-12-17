@@ -206,6 +206,20 @@ export async function orderPayment(reference: string) {
   return { status: confirmed ? "paid" : (row.order_status as string), deposit, confirmed };
 }
 
+/**
+ * For staff: asks pawaPay about the order's latest deposit now, for a customer who closed the page
+ * before it confirmed while the callback did not reach us.
+ */
+export async function checkOrderPayment(orderId: number) {
+  if (!isDatabaseConnected()) throw unavailable();
+  const { rows } = await getDbPool().query(
+    "SELECT id FROM deposits WHERE order_id = $1 ORDER BY created_at DESC LIMIT 1",
+    [orderId],
+  );
+  if (!rows[0]) throw new SaleError(409, "This order has no mobile money payment to check.");
+  return refreshDeposit(rows[0].id);
+}
+
 /** Another PIN prompt, after the last one failed. */
 export async function retryDeposit(reference: string) {
   if (!isDatabaseConnected()) throw unavailable();
