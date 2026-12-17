@@ -18,6 +18,10 @@ export interface Confirmation {
   subject: string;
   paragraphs: string[];
   values?: Record<string, string>;
+  /** Shown as written after the paragraphs, in a box: payment details or licence keys. */
+  details?: string[];
+  /** Sentences after the details. */
+  closing?: string[];
 }
 
 interface Resource<S extends z.ZodType> {

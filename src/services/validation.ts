@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SLUG } from "../site/catalog";
+import { PAYMENT_METHODS, SLUG } from "../site/catalog";
 import { MESSAGES, isEmail, isLink, oneLine, sanitize } from "../site/checks";
 import { COURSES, INTERNSHIPS, MAIN_PROGRAMS, SERVICE_OPTIONS } from "../site/content";
 import { HOME_COUNTRY } from "../site/countries";
@@ -107,6 +107,28 @@ export const leadSchema = z
   .transform(withPhone)
   // Filled in from the product list before the lead is saved
   .transform((v) => ({ ...v, productName: "", productAvailable: false }));
+
+/** A licence key as people type it: any case, with or without dashes and spaces. */
+export const licenceKeyInput = z
+  .string()
+  .max(60)
+  .transform((v) => v.toUpperCase().replace(/[\s-]/g, ""));
+
+export const orderSchema = z
+  .object({
+    ...contact,
+    locale,
+    product: z.string().max(60).regex(SLUG, "Choose a product."),
+    fullName: name,
+    email,
+    organization: text(255),
+    quantity: z.coerce.number().int(MESSAGES.required).min(1, MESSAGES.required).max(100, MESSAGES.long).default(1),
+    method: oneOf(PAYMENT_METHODS.map((m) => m.id)),
+    renew: licenceKeyInput.optional().default(""),
+  })
+  .refine((v) => v.method, { message: MESSAGES.method, path: ["method"] })
+  .refine((v) => !v.renew || v.quantity === 1, { message: MESSAGES.renewOne, path: ["quantity"] })
+  .transform(withPhone);
 
 const STATUS = ["pending", "in-review", "approved", "completed", "rejected"] as const;
 

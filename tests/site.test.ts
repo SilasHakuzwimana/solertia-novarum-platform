@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { QUESTIONS, suggestLevel } from "../src/site/placement";
 import { applicationSchema, describeErrors, leadSchema, partnershipSchema } from "../src/services/validation";
 import { productSchema, publicStories, storiesSchema } from "../src/services/content-schemas";
-import { defaultEntry, fileSize, findListing, listings, summarize, toPublic } from "../src/site/catalog";
+import { FREE, defaultEntry, fileSize, findListing, listings, summarize, toPublic } from "../src/site/catalog";
 import { PRODUCTS } from "../src/site/content";
 
 const right = QUESTIONS.map((q) => q.answer);
@@ -68,11 +68,12 @@ test("the site lists products in the stored order, and keeps those written in th
     details: appDetails,
     downloads: [installer as any],
     notes: "",
+    pricing: FREE,
   });
   assert.deepEqual(custom.platforms, ["windows", "web"]);
   assert.equal("features" in (custom.details ?? {}), false, "lists stay small");
-  const hidden = { slug: "educatum", status: "hidden" as const, link: "", category: "education" as const, platforms: [] };
-  const gone = { slug: "gone", status: "development" as const, link: "", category: "utilities" as const, platforms: [] };
+  const hidden = { slug: "educatum", status: "hidden" as const, link: "", category: "education" as const, platforms: [], pricing: FREE };
+  const gone = { slug: "gone", status: "development" as const, link: "", category: "utilities" as const, platforms: [], pricing: FREE };
   assert.deepEqual(listings([custom, hidden, gone]).map((l) => l.slug), ["swift-files", "umuhanda-prep"]);
   assert.equal(findListing([custom, hidden], "educatum"), null);
   assert.equal(findListing(null, "educatum")?.status, "development");

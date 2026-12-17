@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { AdminService } from "../../api/admin.service";
 import { JOB_TYPES, PLAN_GROUPS, convert, money, type Job, type Rates } from "../../site/pricing";
 import { NETWORKS, type SocialLinks } from "../../site/social";
+import { PAYMENT_METHODS, type PaymentDetails } from "../../site/catalog";
 import { CLEAR, LOAD_FAILED, Status, input, primary, quiet } from "./form-kit";
 
 function Prices() {
@@ -268,10 +269,79 @@ function Social() {
   );
 }
 
+const PAY_EXAMPLES: Record<string, string> = {
+  "mtn-momo": "Number: 078 000 0000\nName: Solertia Novarum Ltd",
+  "airtel-money": "Number: 073 000 0000\nName: Solertia Novarum Ltd",
+  bank: "Bank: …\nAccount name: Solertia Novarum Ltd\nAccount number: …\nSWIFT: …",
+};
+
+function Payment() {
+  const [details, setDetails] = useState<PaymentDetails | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(CLEAR);
+
+  useEffect(() => {
+    AdminService.getSite("admin/payment").then((res) =>
+      res.status === 200 ? setDetails(res.data.data ?? {}) : setResult(LOAD_FAILED),
+    );
+  }, []);
+
+  const save = async () => {
+    setBusy(true);
+    const res = await AdminService.saveSite("payment", details);
+    setBusy(false);
+    setResult(
+      res.status === 200
+        ? { ok: true, text: "Saved. New orders show these details." }
+        : { ok: false, text: res.data?.error ?? res.error ?? "Not saved. Try again." },
+    );
+  };
+
+  return (
+    <section aria-labelledby="payment-title" className="rounded-xl border border-line bg-page p-6">
+      <h2 id="payment-title" className="text-lg font-bold">
+        Payment details
+      </h2>
+      <p className="text-sm text-body">
+        Where customers send money for paid products. They see these details after they order, and in the order email.
+        Leave a method empty to stop offering it; with all three empty, products cannot be ordered. When pawaPay is set
+        up on the server, MTN and Airtel payments are collected automatically and these two boxes are not used.
+      </p>
+      {details && (
+        <div className="mt-4 grid gap-5 lg:grid-cols-3">
+          {PAYMENT_METHODS.map((m) => (
+            <label key={m.id} className="text-sm font-semibold">
+              {m.name}
+              <textarea
+                rows={4}
+                maxLength={500}
+                placeholder={PAY_EXAMPLES[m.id]}
+                value={details[m.id] ?? ""}
+                onChange={(e) => {
+                  setDetails({ ...details, [m.id]: e.target.value });
+                  setResult(CLEAR);
+                }}
+                className={`${input} font-mono text-sm`}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="mt-5 flex flex-wrap items-center gap-4">
+        <button type="button" onClick={save} disabled={busy || !details} className={primary}>
+          {busy ? "Saving…" : "Save payment details"}
+        </button>
+        <Status result={result} />
+      </div>
+    </section>
+  );
+}
+
 /** What the team changes on the public site without touching code. */
 export const WebsiteSettings = () => (
   <div className="space-y-6 text-ink">
     <Prices />
+    <Payment />
     <Jobs />
     <Social />
   </div>

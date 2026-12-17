@@ -49,7 +49,7 @@ export class AdminService {
   }
 
   /** Prices, job openings, social links or client stories, as one document. */
-  static getSite(path: "prices" | "admin/jobs" | "social" | "admin/stories"): Promise<any> {
+  static getSite(path: "prices" | "admin/jobs" | "social" | "admin/stories" | "admin/payment"): Promise<any> {
     return apiClient.fetchWithTimeout(`/api/site/${path}`);
   }
 
@@ -78,7 +78,7 @@ export class AdminService {
     return apiClient.fetchWithTimeout("/api/site/admin/products-order", { method: "PUT", body: JSON.stringify({ slugs }) });
   }
 
-  static saveSite(key: "prices" | "jobs" | "social" | "stories", value: unknown): Promise<any> {
+  static saveSite(key: "prices" | "jobs" | "social" | "stories" | "payment", value: unknown): Promise<any> {
     return apiClient.fetchWithTimeout(`/api/site/${key}`, {
       method: "POST",
       body: JSON.stringify({ value }),
@@ -117,6 +117,46 @@ export class AdminService {
     } catch {
       return { error: "No connection. Try again." };
     }
+  }
+
+  /** Orders, newest first; `status` and `q` (reference, name, email or phone) narrow the list. */
+  static getOrders(params: { status?: string; q?: string; offset?: number }): Promise<any> {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    if (params.q) query.set("q", params.q);
+    if (params.offset) query.set("offset", String(params.offset));
+    return apiClient.fetchWithTimeout(`/api/orders/admin?${query}`);
+  }
+
+  /** Issues the licence keys and emails them. The answer carries the keys: they cannot be read again. */
+  static markPaid(id: number, paymentReference: string): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/orders/admin/${id}/paid`, {
+      method: "POST",
+      body: JSON.stringify({ paymentReference }),
+    });
+  }
+
+  static cancelOrder(id: number): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/orders/admin/${id}/cancel`, { method: "POST" });
+  }
+
+  static getLicences(q: string): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/licences/admin?${new URLSearchParams(q ? { q } : {})}`);
+  }
+
+  static changeLicence(id: number, action: "revoke" | "restore" | "extend" | "reset"): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/licences/admin/${id}/${action}`, { method: "POST" });
+  }
+
+  /** A new key for the same licence, emailed to the customer; the old key stops working. */
+  static replaceKey(id: number): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/licences/admin/${id}/replace`, { method: "POST" });
+  }
+
+  static removeDevice(id: number, device: string): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/licences/admin/${id}/devices/${encodeURIComponent(device)}`, {
+      method: "DELETE",
+    });
   }
 
   static updateRecord(

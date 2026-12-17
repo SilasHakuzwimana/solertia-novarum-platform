@@ -3,6 +3,8 @@
 // The database is ERASED first, so never point this at one you need.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { generateKeyPairSync, verify } from "node:crypto";
+import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { after, before, test } from "node:test";
 import pg from "pg";
@@ -17,6 +19,49 @@ const skip = url ? false : "set TEST_DATABASE_URL to run";
 let server: ChildProcess;
 let db: pg.Pool;
 let mail: Server;
+let pawapay: HttpServer;
+
+/**
+ * Stands in for pawaPay: accepts deposits, and reports each as the test decides.
+ * Never the real sandbox: tests/pawapay.contract.ts covers that.
+ */
+const deposits = new Map<string, { body: any; status: string; failureCode?: string; amount?: string }>();
+function fakePawapay(): Promise<HttpServer> {
+  const server = createHttpServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (req.headers.authorization !== "Bearer sandbox-test-token") return send(401, { status: "REJECTED" });
+    if (req.method === "POST" && req.url === "/v2/deposits") {
+      const body = JSON.parse(raw);
+      deposits.set(body.depositId, { body, status: "PROCESSING" });
+      return send(200, { depositId: body.depositId, status: "ACCEPTED", created: new Date().toISOString() });
+    }
+    const id = req.url?.match(/^\/v2\/deposits\/([\w-]+)$/)?.[1];
+    const d = id && deposits.get(id);
+    if (req.method === "GET" && id) {
+      if (!d) return send(200, { status: "NOT_FOUND" });
+      return send(200, {
+        status: "FOUND",
+        data: {
+          depositId: id,
+          status: d.status,
+          amount: d.amount ?? `${d.body.amount}.00`,
+          currency: "RWF",
+          country: "RWA",
+          providerTransactionId: d.status === "COMPLETED" ? `MP${id.slice(0, 8)}` : undefined,
+          ...(d.failureCode ? { failureReason: { failureCode: d.failureCode, failureMessage: "test" } } : {}),
+        },
+      });
+    }
+    send(404, {});
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
+}
+const licenceKeys = generateKeyPairSync("ed25519");
 
 /** Accepts and discards email, so the tests need no mail account and never send real mail. */
 function fakeMailServer(): Promise<Server> {
@@ -83,6 +128,7 @@ before(async () => {
   db = new pg.Pool({ connectionString: url });
   await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
   mail = await fakeMailServer();
+  pawapay = await fakePawapay();
   server = spawn("npx", ["tsx", "server.ts"], {
     detached: true,
     stdio: process.env.DEBUG ? "inherit" : "ignore",
@@ -101,6 +147,10 @@ before(async () => {
       EMAIL_USER: "test",
       EMAIL_PASS: "test",
       RESEND_API_KEY: "",
+      PAWAPAY_ENV: "sandbox",
+      PAWAPAY_API_TOKEN: "sandbox-test-token",
+      PAWAPAY_API_URL: `http://127.0.0.1:${(pawapay.address() as AddressInfo).port}`,
+      LICENCE_PRIVATE_KEY: licenceKeys.privateKey.export({ type: "pkcs8", format: "pem" }).toString().replace(/\n/g, "\\n"),
       RATES_URL: `data:application/json,${encodeURIComponent(JSON.stringify({ time_last_update_unix: 1797292951, rates: { RWF: 1460, USD: 1, EUR: 0.85, GBP: 0.75, KES: 129, UGX: 3600, TZS: 2450, ZAR: 17, CAD: 1.4, CHF: 0.8, AED: 3.67, CNY: 7.1 } }))}`,
     },
   });
@@ -114,6 +164,7 @@ before(async () => {
 after(async () => {
   if (server?.pid) process.kill(-server.pid);
   mail?.close();
+  pawapay?.close();
   await db?.end();
 });
 
@@ -321,6 +372,204 @@ test("products and client stories are managed in the dashboard", { skip }, async
   assert.equal((await call("/api/site/stories", { value: [story, draft] }, { token })).status, 200);
   assert.deepEqual((await call("/api/site/stories")).data.data.map((s: any) => s.id), ["abcd1234"]);
   assert.equal((await call("/api/site/admin/stories", undefined, { token })).data.data.length, 2);
+});
+
+const until = async (check: () => Promise<boolean>, what: string) => {
+  for (let i = 0; i < 50; i++) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+};
+const lastDeposit = async (reference: string) =>
+  (
+    await db.query(
+      "SELECT d.* FROM deposits d JOIN orders o ON o.id = d.order_id WHERE o.reference = $1 ORDER BY d.created_at DESC LIMIT 1",
+      [reference],
+    )
+  ).rows[0];
+/** Lets the next status poll ask pawaPay at once, instead of after a few seconds. */
+const forgetCheck = (reference: string) =>
+  db.query("UPDATE deposits SET checked_at = NOW() - INTERVAL '1 minute' WHERE order_id = (SELECT id FROM orders WHERE reference = $1)", [reference]);
+
+test("paid products are ordered, paid by mobile money or by hand, and their keys activate apps", { skip }, async () => {
+  const token = await signIn();
+  const details = (name: string) => ({
+    name,
+    tagline: "Keeps viruses out.",
+    summary: "Scans every file you open and blocks known threats.",
+    audience: "For offices and schools",
+    features: [],
+    image: null,
+  });
+  const guard = { slug: "guard", status: "available", category: "security", details: details("Guard"), pricing: { model: "yearly", price: 25000, seats: 2 } };
+  const kit = { slug: "pdf-kit", status: "available", category: "productivity", details: details("PDF Kit"), pricing: { model: "one-time", price: 10000, seats: 1 } };
+  assert.equal((await call("/api/site/admin/products", { value: guard }, { token })).status, 201);
+  assert.equal((await call("/api/site/admin/products", { value: kit }, { token })).status, 201);
+  const free = { ...guard, slug: "free-thing", pricing: { model: "one-time", price: 0, seats: 1 } };
+  assert.equal((await call("/api/site/admin/products", { value: free }, { token })).status, 400, "a paid product needs a price");
+
+  // Mobile money goes through pawaPay; bank transfer only once staff give account details
+  const methods = async () => (await call("/api/orders/methods")).data.data;
+  assert.deepEqual(await methods(), [{ id: "mtn-momo", automatic: true }, { id: "airtel-money", automatic: true }]);
+  const buyer = { product: "guard", fullName: "Aline Uwase", email: "aline@example.com", phone: "0783456789", phoneCountry: "RW", locale: "rw" };
+  assert.ok((await call("/api/orders", { ...buyer, method: "bank" })).data.fields.method);
+  assert.equal((await call("/api/site/payment", { value: { bank: "Bank of Kigali 00040-0000000-00" } })).status, 401);
+  assert.equal((await call("/api/site/payment", { value: { bank: "Bank of Kigali 00040-0000000-00" } }, { token })).status, 200);
+  assert.deepEqual((await methods()).at(-1), { id: "bank", automatic: false });
+  assert.equal((await call("/api/orders", { ...buyer, product: "swift-files", method: "bank" })).status, 400, "free products are not sold");
+
+  // pawaPay: the phone is required and must be Rwandan
+  assert.ok((await call("/api/orders", { ...buyer, phone: "", method: "mtn-momo" })).data.fields.phone);
+  assert.ok((await call("/api/orders", { ...buyer, phone: "0712 345678", phoneCountry: "KE", method: "mtn-momo" })).data.fields.phone);
+
+  // The price comes from the product, whatever the visitor sends
+  const momo = await call("/api/orders", { ...buyer, method: "mtn-momo", quantity: 2, amount: 1, unit_price: 1 });
+  assert.equal(momo.status, 201, JSON.stringify(momo.data));
+  assert.equal(momo.data.data.amount, 50000);
+  assert.equal(momo.data.data.automatic, true);
+  assert.deepEqual(momo.data.data.deposit, { status: "ACCEPTED", failureCode: null });
+  const reference = momo.data.data.reference;
+  const sent = deposits.get((await lastDeposit(reference)).id)!.body;
+  assert.equal(sent.amount, "50000");
+  assert.equal(sent.currency, "RWF");
+  assert.deepEqual(sent.payer, { type: "MMO", accountDetails: { phoneNumber: "250783456789", provider: "MTN_MOMO_RWA" } });
+  assert.match(sent.customerMessage, /^[a-zA-Z0-9 ]{4,22}$/);
+
+  // Still waiting on the phone
+  await forgetCheck(reference);
+  const waiting = (await call(`/api/orders/${reference}/payment`)).data.data;
+  assert.deepEqual(waiting, { status: "awaiting-payment", deposit: { status: "PROCESSING", failureCode: null } });
+  assert.equal((await call(`/api/orders/${reference}/pay`, {})).status, 409, "no second prompt while one is open");
+
+  // A callback is only a hint: the server asks pawaPay itself
+  const depositId = (await lastDeposit(reference)).id;
+  assert.equal((await call("/api/orders/pawapay/callback", { depositId, status: "COMPLETED" })).status, 200);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await db.query("SELECT status FROM orders WHERE reference = $1", [reference])).rows[0].status, "awaiting-payment");
+
+  deposits.get(depositId)!.status = "COMPLETED";
+  assert.equal((await call("/api/orders/pawapay/callback", { depositId })).status, 200);
+  await until(async () => (await db.query("SELECT status FROM orders WHERE reference = $1", [reference])).rows[0].status === "paid", "the order to be paid");
+  const paid = (await db.query("SELECT * FROM orders WHERE reference = $1", [reference])).rows[0];
+  assert.equal(paid.confirmed_by, "pawaPay");
+  assert.equal(paid.payment_reference, `MP${depositId.slice(0, 8)}`);
+  assert.equal((await db.query("SELECT COUNT(*)::int AS n FROM licences WHERE order_id = $1", [paid.id])).rows[0].n, 2);
+  // pawaPay retries callbacks; a second one issues nothing more
+  assert.equal((await call("/api/orders/pawapay/callback", { depositId })).status, 200);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await db.query("SELECT COUNT(*)::int AS n FROM licences WHERE order_id = $1", [paid.id])).rows[0].n, 2);
+  assert.equal((await call(`/api/orders/${reference}/payment`)).data.data.status, "paid");
+
+  // A declined prompt can be sent again
+  const declined = (await call("/api/orders", { ...buyer, phone: "0783456039", method: "mtn-momo" })).data.data;
+  const first = (await lastDeposit(declined.reference)).id;
+  Object.assign(deposits.get(first)!, { status: "FAILED", failureCode: "PAYMENT_NOT_APPROVED" });
+  await forgetCheck(declined.reference);
+  assert.deepEqual((await call(`/api/orders/${declined.reference}/payment`)).data.data.deposit, {
+    status: "FAILED",
+    failureCode: "PAYMENT_NOT_APPROVED",
+  });
+  const again = await call(`/api/orders/${declined.reference}/pay`, {});
+  assert.equal(again.status, 200);
+  assert.notEqual((await lastDeposit(declined.reference)).id, first);
+
+  // Money that does not match the order never releases keys
+  const short = (await call("/api/orders", { ...buyer, phone: "0733456789", method: "airtel-money" })).data.data;
+  const shortId = (await lastDeposit(short.reference)).id;
+  assert.equal(deposits.get(shortId)!.body.payer.accountDetails.provider, "AIRTEL_RWA");
+  Object.assign(deposits.get(shortId)!, { status: "COMPLETED", amount: "100.00" });
+  await forgetCheck(short.reference);
+  const checked = (await call(`/api/orders/${short.reference}/payment`)).data.data;
+  assert.equal(checked.status, "awaiting-payment");
+  assert.equal(checked.deposit.status, "IN_RECONCILIATION");
+
+  // Bank transfer: staff confirm by hand and see the keys once
+  const bank = await call("/api/orders", { ...buyer, method: "bank" });
+  assert.equal(bank.status, 201);
+  assert.equal(bank.data.data.payTo, "Bank of Kigali 00040-0000000-00");
+  assert.equal((await call("/api/orders/admin")).status, 401);
+  const listed = (await call("/api/orders/admin?status=awaiting-payment", undefined, { token })).data.data.orders;
+  const order = listed.find((o: any) => o.reference === bank.data.data.reference);
+  assert.ok(order);
+  assert.equal((await call(`/api/orders/admin/${order.id}/paid`, { paymentReference: "" }, { token })).status, 400);
+  const confirmed = await call(`/api/orders/admin/${order.id}/paid`, { paymentReference: "FT26351XYZ" }, { token });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.data));
+  const [key] = confirmed.data.data.keys;
+  assert.match(key, /^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){3}$/);
+  assert.equal((await call(`/api/orders/admin/${order.id}/paid`, { paymentReference: "FT26351XYZ" }, { token })).status, 409);
+  const stored = JSON.stringify((await db.query("SELECT * FROM licences")).rows);
+  assert.ok(!stored.includes(key.replace(/-/g, "")) && !stored.includes(key), "keys are stored only as hashes");
+
+  // Apps activate, within the device limit, and can check the file offline
+  const publicKey = await (await fetch(`${base}/api/licences/public-key`)).text();
+  const activate = (device: string, k = key, product = "guard") =>
+    call("/api/licences/activate", { key: k, product, device, name: `PC ${device}` });
+  const one = await activate("device-0001");
+  assert.equal(one.status, 200, JSON.stringify(one.data));
+  const [body, signature] = one.data.data.licence.split(".");
+  assert.ok(verify(null, Buffer.from(body), publicKey, Buffer.from(signature, "base64url")));
+  const payload = JSON.parse(Buffer.from(body, "base64url").toString());
+  assert.equal(payload.product, "guard");
+  assert.equal(payload.device, "device-0001");
+  assert.equal(payload.model, "yearly");
+  assert.equal(payload.seats, 2);
+  assert.equal((await activate("device-0002", ` ${key.toLowerCase().replace(/-/g, " ")} `)).data.data.devices, 2);
+  const full = await activate("device-0003");
+  assert.equal(full.status, 409);
+  assert.equal(full.data.code, "device-limit");
+  assert.equal((await activate("device-0001")).status, 200, "a device already counted refreshes");
+  assert.equal((await activate("device-0001", key, "pdf-kit")).data.code, "invalid");
+  assert.equal((await call("/api/licences/deactivate", { key, product: "guard", device: "device-0002" })).status, 200);
+  assert.equal((await activate("device-0003")).status, 200);
+
+  // Staff manage keys
+  const hint = key.slice(-4);
+  const [licence] = (await call(`/api/licences/admin?q=${hint}`, undefined, { token })).data.data.licences;
+  assert.equal(licence.devices.length, 2);
+  assert.equal((await call(`/api/licences/admin/${licence.id}/devices/device-0003`, undefined, { token, method: "DELETE" })).status, 200);
+  assert.equal((await call(`/api/licences/admin/${licence.id}/reset`, {}, { token })).status, 200);
+  assert.equal((await call(`/api/licences/admin?q=${hint}`, undefined, { token })).data.data.licences[0].devices.length, 0);
+  assert.equal((await call(`/api/licences/admin/${licence.id}/revoke`, {}, { token })).status, 200);
+  assert.equal((await activate("device-0001")).data.code, "revoked");
+  assert.equal((await call(`/api/licences/admin/${licence.id}/restore`, {}, { token })).status, 200);
+
+  // Renewal by order adds a year to the same key
+  assert.ok((await call("/api/orders", { ...buyer, method: "bank", renew: key, quantity: 2 })).data.fields.quantity);
+  assert.ok((await call("/api/orders", { ...buyer, method: "bank", renew: "AAAAA-AAAAA-AAAAA-AAAAA" })).data.fields.renew);
+  const renewal = (await call("/api/orders", { ...buyer, method: "bank", renew: key })).data.data;
+  const renewalId = (await db.query("SELECT id FROM orders WHERE reference = $1", [renewal.reference])).rows[0].id;
+  const before = new Date(licence.expires_at).getTime();
+  const renewed = (await call(`/api/orders/admin/${renewalId}/paid`, { paymentReference: "FT26352ABC" }, { token })).data.data;
+  assert.deepEqual(renewed.keys, []);
+  assert.ok(new Date(renewed.renewed.expires).getTime() - before > 360 * 86_400_000);
+
+  // A lost key is replaced; the old one stops working
+  const replaced = (await call(`/api/licences/admin/${licence.id}/replace`, {}, { token })).data.data;
+  assert.notEqual(replaced.key, key);
+  assert.equal((await activate("device-0001")).data.code, "invalid");
+  assert.equal((await activate("device-0001", replaced.key)).status, 200);
+
+  // Expired keys stop activating
+  await db.query("UPDATE licences SET expires_at = NOW() - INTERVAL '1 day' WHERE id = $1", [licence.id]);
+  assert.equal((await activate("device-0001", replaced.key)).data.code, "expired");
+
+  // One-time keys never expire, and cannot be renewed
+  const kitOrder = (await call("/api/orders", { ...buyer, product: "pdf-kit", method: "bank" })).data.data;
+  const kitId = (await db.query("SELECT id FROM orders WHERE reference = $1", [kitOrder.reference])).rows[0].id;
+  const [kitKey] = (await call(`/api/orders/admin/${kitId}/paid`, { paymentReference: "FT26353DEF" }, { token })).data.data.keys;
+  const kitFile = (await activate("device-0001", kitKey, "pdf-kit")).data.data;
+  assert.equal(kitFile.expires, null);
+  assert.ok((await call("/api/orders", { ...buyer, product: "pdf-kit", method: "bank", renew: kitKey })).data.fields.renew);
+
+  // Cancelling, only while unpaid
+  const dropped = (await call("/api/orders", { ...buyer, method: "bank" })).data.data;
+  const droppedId = (await db.query("SELECT id FROM orders WHERE reference = $1", [dropped.reference])).rows[0].id;
+  assert.equal((await call(`/api/orders/admin/${droppedId}/cancel`, {}, { token })).status, 200);
+  assert.equal((await call(`/api/orders/admin/${droppedId}/paid`, { paymentReference: "FT1234" }, { token })).status, 409);
+  assert.equal((await call(`/api/orders/admin/${droppedId}/cancel`, {}, { token })).status, 409);
+  // These orders count against the hourly form limit the next tests also use
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'form:%'");
 });
 
 test("input is cleaned, and answers outside our lists are refused", { skip }, async () => {

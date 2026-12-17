@@ -2,11 +2,16 @@
 import { z } from "zod";
 import {
   CATEGORIES,
+  FREE,
+  PAYMENT_METHODS,
   PLATFORMS,
+  PRICE_MODELS,
   PRODUCT_STATUSES,
   SLUG,
   builtInProduct,
   type Category,
+  type PaymentDetails,
+  type PaymentMethod,
   type Platform,
   type ProductEntry,
   type Story,
@@ -92,8 +97,18 @@ export const productSchema = z
     details: details.optional(),
     downloads: z.array(download).max(20, "A product can offer up to 20 files.").optional().default([]),
     notes: optionalParagraph(3000),
+    pricing: z
+      .object({
+        model: z.enum(PRICE_MODELS),
+        price: z.number({ error: "Enter the price as a whole number." }).int("Enter the price as a whole number.").min(0).max(100_000_000),
+        seats: z.number().int("Enter the number of devices as a whole number.").min(1, "A key needs at least one device.").max(1000),
+      })
+      .optional()
+      .default(FREE),
   })
   .superRefine((e, ctx) => {
+    if (e.pricing.model !== "free" && e.pricing.price < 100)
+      ctx.addIssue({ code: "custom", path: ["pricing"], message: "A paid product needs a price of at least 100 RWF." });
     if (!builtInProduct(e.slug) && !e.details)
       ctx.addIssue({ code: "custom", path: ["details"], message: "Every product needs a name." });
     const ids = e.downloads.map((d) => d.id);
@@ -141,3 +156,11 @@ export const storiesSchema = z
 /** What visitors may read: published stories, without the flag. */
 export const publicStories = (stories: Story[]) =>
   stories.filter((s) => s.published).map(({ published: _, ...shown }) => shown);
+
+/** Where customers send money, per method. A method left empty is not offered. */
+export const paymentSchema = z
+  .partialRecord(
+    z.enum(PAYMENT_METHODS.map((m) => m.id) as [PaymentMethod, ...PaymentMethod[]]),
+    z.string().transform(sanitize).pipe(z.string().max(500, LONG)),
+  )
+  .transform((d) => Object.fromEntries(Object.entries(d).filter(([, v]) => v)) as PaymentDetails);

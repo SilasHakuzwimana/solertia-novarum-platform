@@ -1,20 +1,26 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Check, Copy, Download as DownloadIcon } from "lucide-react";
+import { Check, Copy, Download as DownloadIcon, LoaderCircle, ShoppingCart } from "lucide-react";
 import {
   CATEGORIES,
   categoryName,
+  PAYMENT_METHODS,
   fileSize,
   findListing,
+  isPaid,
   listings,
   platformName,
   toListing,
   type Listing,
   type Platform,
+  type Pricing,
   type PublicDownload,
 } from "../catalog";
 import { Input, LeadForm, PhoneInput, Select, TextArea } from "../forms";
-import { useProductDetails, useSavedProducts } from "../live";
+import { useCurrency, usePaymentMethods, useProductDetails, useRates, useSavedProducts } from "../live";
+import { MESSAGES } from "../checks";
+import { convert, money } from "../pricing";
+import { paymentFailure } from "../payment-failures";
 import { ClosingCall, PageHeader, ProductStatus } from "../ui";
 import { currentLanguage, t } from "../i18n";
 import { NotFoundPage } from "./Company";
@@ -43,6 +49,22 @@ export function Shot({ product: p, className = FRAME, lazy }: { product: Listing
 
 const platformList = (p: Listing) => p.platforms.map((id) => (id === "web" ? t("Web") : platformName(id))).join(" · ");
 
+/** The price in Rwandan francs, and about what it makes in the visitor's own currency. */
+export function PriceTag({ pricing, className = "" }: { pricing: Pricing; className?: string }) {
+  const currency = useCurrency();
+  const { data } = useRates();
+  const lang = currentLanguage();
+  const rwf = money(pricing.price, "RWF", lang);
+  const own =
+    currency !== "RWF" && data?.rates ? ` (≈ ${money(convert(pricing.price, "RWF", currency, data.rates), currency, lang)})` : "";
+  const price = rwf + own;
+  return (
+    <p className={className}>
+      {pricing.model === "yearly" ? t("{price} per year", { price }) : t("{price}, paid once", { price })}
+    </p>
+  );
+}
+
 /** One product in a list. */
 export function ProductCard({ product: p, dark }: { product: Listing; dark?: boolean }) {
   const name = say(p, p.name);
@@ -66,6 +88,9 @@ export function ProductCard({ product: p, dark }: { product: Listing; dark?: boo
         </p>
         {p.platforms.length > 0 && (
           <p className={`mt-3 text-sm ${muted}`}>{t("Works on {platforms}", { platforms: platformList(p) })}</p>
+        )}
+        {isPaid(p.pricing) && (
+          <PriceTag pricing={p.pricing} className={`mt-3 font-semibold ${dark ? "text-white" : "text-ink"}`} />
         )}
         <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
           <Link to={`/products/${p.slug}`} className={dark ? "btn-light" : "btn-primary"}>
@@ -212,6 +237,12 @@ function SoftwareData({ product: p }: { product: Listing }) {
     ...(p.platforms.length ? { operatingSystem: p.platforms.map(platformName).join(", ") } : {}),
     ...(p.downloads[0]?.version ? { softwareVersion: p.downloads[0].version } : {}),
     publisher: { "@type": "Organization", name: "Solertia Novarum Ltd" },
+    offers: {
+      "@type": "Offer",
+      price: isPaid(p.pricing) ? p.pricing.price : 0,
+      priceCurrency: "RWF",
+      ...(p.status === "available" ? { availability: "https://schema.org/InStock" } : {}),
+    },
   };
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />;
 }
@@ -322,24 +353,32 @@ function ProductView({ product: p }: { product: Listing }) {
   const others = listings(saved.data).filter((o) => o.slug !== p.slug);
   const name = say(p, p.name);
   const mine = p.downloads.find((d) => d.platform === visitor);
-  const hasWayIn = available && (p.link || p.downloads.length > 0);
+  const forSale = available && isPaid(p.pricing);
+  const hasWayIn = available && (p.link || p.downloads.length > 0 || forSale);
+  const first = forSale ? "btn-quiet bg-page" : "btn-primary";
   return (
     <>
       <SoftwareData product={p} />
       <PageHeader title={say(p, p.name)} intro={[say(p, p.tagline), say(p, p.summary)]}>
+        {forSale && (
+          <a href="#buy" className="btn-primary">
+            <ShoppingCart className="size-5" aria-hidden="true" />
+            {t("Buy {product}", { product: name })}
+          </a>
+        )}
         {available && mine ? (
-          <a href={downloadHref(p.slug, mine)} rel="nofollow" className="btn-primary">
+          <a href={downloadHref(p.slug, mine)} rel="nofollow" className={first}>
             <DownloadIcon className="size-5" aria-hidden="true" />
             {t("Download for {platform}", { platform: platformName(mine.platform) })}
           </a>
         ) : available && p.downloads.length > 0 ? (
-          <a href="#download" className="btn-primary">
+          <a href="#download" className={first}>
             <DownloadIcon className="size-5" aria-hidden="true" />
             {t("Download")}
           </a>
         ) : null}
         {available && p.link && (
-          <a href={p.link} className={p.downloads.length ? "btn-quiet bg-page" : "btn-primary"} rel="noopener">
+          <a href={p.link} className={p.downloads.length || forSale ? "btn-quiet bg-page" : "btn-primary"} rel="noopener">
             {t("Open {product}", { product: name })}
           </a>
         )}
@@ -353,6 +392,7 @@ function ProductView({ product: p }: { product: Listing }) {
         <span className="self-center">
           <ProductStatus available={available} />
         </span>
+        {forSale && <PriceTag pricing={p.pricing} className="basis-full text-lg font-semibold text-ink" />}
       </PageHeader>
       <div className="wrap py-16 sm:py-24">
         <Shot product={p} />
@@ -387,6 +427,7 @@ function ProductView({ product: p }: { product: Listing }) {
         </section>
       )}
       {available && p.downloads.length > 0 && <Downloads product={p} visitor={visitor} />}
+      {forSale && <Buy product={p} />}
       {p.notes && (
         <section className="wrap pt-16 sm:pt-24">
           <h2 className="h2">{t("What's new")}</h2>
@@ -430,6 +471,230 @@ function ProductView({ product: p }: { product: Listing }) {
         </section>
       )}
     </>
+  );
+}
+
+const methodName = (id: string) => t(PAYMENT_METHODS.find((m) => m.id === id)?.name ?? id);
+
+interface Deposit {
+  status: string;
+  failureCode: string | null;
+}
+const FAILED = ["FAILED", "REJECTED"];
+
+/**
+ * While the customer approves the payment on their phone. Asks every few seconds; the server
+ * asks pawaPay in turn, so this works even before pawaPay's callback arrives.
+ */
+function MobilePayment({ order }: { order: { reference: string; amount: number; method: string; deposit: Deposit } }) {
+  const [deposit, setDeposit] = useState<Deposit>(order.deposit);
+  const [paid, setPaid] = useState(false);
+  const [since, setSince] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  const [busy, setBusy] = useState(false);
+  const lang = currentLanguage();
+  const failed = FAILED.includes(deposit.status);
+
+  useEffect(() => {
+    if (paid || failed) return;
+    const timer = setInterval(async () => {
+      setNow(Date.now());
+      const reply = await fetch(`/api/orders/${order.reference}/payment`)
+        .then((r) => r.json())
+        .catch(() => null);
+      if (reply?.data?.status === "paid") setPaid(true);
+      else if (reply?.data?.deposit) setDeposit(reply.data.deposit);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [order.reference, paid, failed]);
+
+  const retry = async () => {
+    setBusy(true);
+    const reply = await fetch(`/api/orders/${order.reference}/pay`, { method: "POST" })
+      .then((r) => r.json())
+      .catch(() => null);
+    setBusy(false);
+    if (reply?.data?.deposit) {
+      setDeposit(reply.data.deposit);
+      setSince(Date.now());
+    }
+  };
+
+  const amount = money(order.amount, "RWF", lang);
+  return (
+    <div className="mt-3 space-y-3" role="status">
+      <p className="leading-relaxed text-body">
+        {t("Your order number is {reference}.", { reference: order.reference })}
+      </p>
+      {paid ? (
+        <p className="rounded-lg bg-page p-4 font-semibold text-jade">
+          {t("Payment received. Your licence key is on its way to your email.")}
+        </p>
+      ) : failed ? (
+        <div className="rounded-lg bg-page p-4">
+          <p className="font-semibold text-red-700">{paymentFailure(deposit.failureCode, lang)}</p>
+          <button type="button" onClick={retry} disabled={busy} className="btn-primary mt-3">
+            {busy ? t("Sending…") : t("Send the payment request again")}
+          </button>
+        </div>
+      ) : deposit.status === "IN_RECONCILIATION" ? (
+        <p className="rounded-lg bg-page p-4">
+          {t("Your payment is being checked. We will email your licence key as soon as it is confirmed.")}
+        </p>
+      ) : (
+        <div className="rounded-lg bg-page p-4">
+          <p className="font-semibold">
+            {t("Approve the payment of {amount} on your phone: enter your {method} PIN when the request appears.", {
+              amount,
+              method: methodName(order.method),
+            })}
+          </p>
+          <p className="mt-2 flex items-center gap-2 text-body">
+            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+            {now - since > 180_000
+              ? t("Still waiting. If you approved the payment, we will email your licence key as soon as it is confirmed.")
+              : t("Waiting for your approval…")}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Orders a paid product. Staff confirm the payment by hand, then the licence keys go out by email. */
+function Buy({ product: p }: { product: Listing }) {
+  const methods = usePaymentMethods();
+  const [quantity, setQuantity] = useState(1);
+  const [method, setMethod] = useState("");
+  const automatic = methods.data?.find((m) => m.id === method)?.automatic ?? false;
+  const name = say(p, p.name);
+  const lang = currentLanguage();
+  const yearly = p.pricing.model === "yearly";
+  return (
+    <section id="buy" className="border-y border-line bg-mist">
+      <div className="wrap max-w-3xl py-16 sm:py-24">
+        <h2 className="h2">{t("Buy {product}", { product: name })}</h2>
+        <PriceTag pricing={p.pricing} className="mt-3 text-xl font-semibold" />
+        <p className="lead mt-4">
+          {t("Order here, then pay by mobile money or bank transfer. We email your licence key as soon as the payment arrives.")}
+        </p>
+        <p className="mt-3 text-body">
+          {p.pricing.seats === 1
+            ? t("Each key works on one device.")
+            : t("Each key works on up to {seats} devices.", { seats: p.pricing.seats })}{" "}
+          {yearly && t("A yearly key stops working after a year unless it is renewed.")}
+        </p>
+        <div className="mt-8">
+          {methods.done && !methods.data?.length ? (
+            <p className="rounded-lg bg-page p-5 font-semibold">
+              {t(MESSAGES.notForSale)}{" "}
+              <a href="#interest" className="link">
+                {t("Ask about {product}", { product: name })}
+              </a>
+            </p>
+          ) : (
+            <LeadForm
+              key={p.slug}
+              endpoint="/api/orders"
+              extra={{ product: p.slug }}
+              button="Place order"
+              success={{ title: "Thank you for your order" }}
+              result={(order) =>
+                order?.automatic ? (
+                  <MobilePayment order={order} />
+                ) : (
+                  order && (
+                  <>
+                    <p className="mt-2 leading-relaxed text-body">
+                      {t("Thank you for ordering {product}. Your order number is {reference}.", {
+                        product: name,
+                        reference: order.reference,
+                      })}
+                    </p>
+                    <p className="mt-2 leading-relaxed text-body">
+                      {t(
+                        "To complete it, send {amount} by {method} to the account below, and give {reference} as the payment reference:",
+                        { amount: money(order.amount, "RWF", lang), method: methodName(order.method), reference: order.reference },
+                      )}
+                    </p>
+                    <pre className="mt-3 overflow-x-auto rounded-lg bg-page p-4 font-mono text-sm whitespace-pre-wrap" dir="auto">
+                      {order.payTo}
+                    </pre>
+                    <p className="mt-3 leading-relaxed text-body">
+                      {t(
+                        "We send your licence key by email as soon as we receive the payment. Pay only into an account in the name of Solertia Novarum Ltd.",
+                      )}{" "}
+                      {t("We also sent these details to your email.")}
+                    </p>
+                  </>
+                  )
+                )
+              }
+            >
+              {(errors) => (
+                <>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <Select
+                      label="Number of licence keys"
+                      name="quantity"
+                      defaultValue="1"
+                      hint="For more than 10 keys, contact us for a price."
+                      onChange={(v) => setQuantity(Number(v))}
+                      errors={errors}
+                    >
+                      {Array.from({ length: 10 }, (_, i) => (
+                        <option key={i} value={i + 1}>
+                          {i + 1}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select label="How you will pay" name="method" onChange={setMethod} errors={errors}>
+                      <option value="" disabled>
+                        {t("Choose one")}
+                      </option>
+                      {(methods.data ?? []).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {methodName(m.id)}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <p role="status" className="font-semibold">
+                    {t("Total: {amount}", { amount: money(p.pricing.price * quantity, "RWF", lang) })}
+                  </p>
+                  <Input label="Full name" name="fullName" autoComplete="name" errors={errors} />
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <Input label="Email" name="email" type="email" autoComplete="email" hint="Your licence key is sent here." errors={errors} />
+                    {automatic ? (
+                      <PhoneInput
+                        errors={errors}
+                        required
+                        label="Mobile money number"
+                        hint="The payment request is sent to this phone."
+                      />
+                    ) : (
+                      <PhoneInput errors={errors} />
+                    )}
+                  </div>
+                  <Input label="Organization" name="organization" autoComplete="organization" optional errors={errors} />
+                  {yearly && (
+                    <Input
+                      label="Renewing? Your current licence key"
+                      name="renew"
+                      autoComplete="off"
+                      maxLength={40}
+                      hint="Your key gets another year. Leave this empty to buy a new key."
+                      optional
+                      errors={errors}
+                    />
+                  )}
+                </>
+              )}
+            </LeadForm>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 

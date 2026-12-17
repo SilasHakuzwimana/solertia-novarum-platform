@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Pencil, Plus, Search, Tras
 import { AdminService } from "../../api/admin.service";
 import {
   CATEGORIES,
+  FREE,
   PLATFORMS,
   PRODUCT_STATUSES,
   builtInProduct,
@@ -10,6 +11,7 @@ import {
   platformName,
   platformsOf,
   type Download,
+  type PriceModel,
   type ProductDetails,
   type ProductEntry,
   type ProductStatus,
@@ -64,6 +66,7 @@ const blank = (): Draft => ({
   details: { name: "", tagline: "", summary: "", audience: "", features: [], image: null },
   downloads: [],
   notes: "",
+  pricing: FREE,
   version: 0,
 });
 const blankFile = (): DraftFile => ({
@@ -188,6 +191,9 @@ export function ProductsManager() {
                   Status
                 </th>
                 <th scope="col" className="py-2 pe-3 font-semibold">
+                  Price
+                </th>
+                <th scope="col" className="py-2 pe-3 font-semibold">
                   Works on
                 </th>
                 <th scope="col" className="py-2 pe-3 text-right font-semibold">
@@ -234,6 +240,11 @@ export function ProductsManager() {
                     </td>
                     <td className="py-2 pe-3">{categoryName(p.category)}</td>
                     <td className="py-2 pe-3">{SHORT_STATUS[p.status]}</td>
+                    <td className="py-2 pe-3 whitespace-nowrap">
+                      {p.pricing.model === "free"
+                        ? "Free"
+                        : `RWF ${p.pricing.price.toLocaleString("en")}${p.pricing.model === "yearly" ? " a year" : ""}`}
+                    </td>
                     <td className="py-2 pe-3">{platformsOf(p).map(platformName).join(", ") || "Not set"}</td>
                     <td className="py-2 pe-3 text-right tabular-nums">
                       {sum(counts[p.slug], "recent")} / {sum(counts[p.slug], "total")}
@@ -471,6 +482,57 @@ function ProductEditor({
           </fieldset>
         </fieldset>
       )}
+
+      <fieldset className="mt-6 rounded-lg border border-line p-5">
+        <legend className="px-1 font-semibold">Price</legend>
+        <p className="text-sm text-body">
+          A paid product shows its price and an order form once it is available. Each order gets a licence key per copy,
+          sent by email after you confirm the payment under Orders.
+        </p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <label className="text-sm font-semibold">
+            Sold as
+            <select
+              value={draft.pricing.model}
+              onChange={(e) => edit({ pricing: { ...draft.pricing, model: e.target.value as PriceModel } })}
+              className={input}
+            >
+              <option value="free">Free</option>
+              <option value="one-time">One-time purchase: the key never expires</option>
+              <option value="yearly">Yearly licence: renewed each year</option>
+            </select>
+          </label>
+          {draft.pricing.model !== "free" && (
+            <>
+              <label className="text-sm font-semibold">
+                Price per key, in RWF{draft.pricing.model === "yearly" && ", per year"}
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="100"
+                  step="1"
+                  value={draft.pricing.price || ""}
+                  onChange={(e) => edit({ pricing: { ...draft.pricing, price: Math.max(0, Math.round(Number(e.target.value))) } })}
+                  className={input}
+                />
+              </label>
+              <label className="text-sm font-semibold">
+                Devices per key
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max="1000"
+                  step="1"
+                  value={draft.pricing.seats}
+                  onChange={(e) => edit({ pricing: { ...draft.pricing, seats: Math.max(1, Math.round(Number(e.target.value))) } })}
+                  className={input}
+                />
+              </label>
+            </>
+          )}
+        </div>
+      </fieldset>
 
       <fieldset className="mt-6 rounded-lg border border-line p-5">
         <legend className="px-1 font-semibold">Downloads</legend>

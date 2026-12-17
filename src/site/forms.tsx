@@ -133,7 +133,17 @@ export function Select(
 }
 
 /** Country and number, checked together. The server stores the number with its country code. */
-export function PhoneInput({ errors }: { errors: Errors }) {
+export function PhoneInput({
+  errors,
+  required,
+  label: title = "Phone or WhatsApp",
+  hint = "Choose the country, then type the number.",
+}: {
+  errors: Errors;
+  required?: boolean;
+  label?: string;
+  hint?: string;
+}) {
   const id = useId();
   const [country, setCountry] = useState(HOME_COUNTRY);
   // Names differ between browsers and the build server, so they wait for the browser
@@ -148,9 +158,9 @@ export function PhoneInput({ errors }: { errors: Errors }) {
       Number(b.code === HOME_COUNTRY) - Number(a.code === HOME_COUNTRY) ||
       label(a.code).localeCompare(label(b.code), currentLanguage()),
   );
-  const field = { label: "Phone or WhatsApp", name: "phone", optional: true, errors };
+  const field = { label: title, name: "phone", optional: !required, errors };
   return (
-    <Shell id={id} {...field} hint="Choose the country, then type the number.">
+    <Shell id={id} {...field} hint={hint}>
       <div className="flex gap-2" dir="ltr">
         <select
           name="phoneCountry"
@@ -171,7 +181,7 @@ export function PhoneInput({ errors }: { errors: Errors }) {
             +{COUNTRIES.find((c) => c.code === country)!.dial}
           </span>
           <input
-            {...aria(id, { ...field, hint: "Choose the country, then type the number." })}
+            {...aria(id, { ...field, hint })}
             type="tel"
             inputMode="tel"
             autoComplete="tel"
@@ -218,6 +228,7 @@ export function LeadForm({
   lists = [],
   button,
   success,
+  result,
   children,
 }: {
   endpoint: string;
@@ -226,10 +237,13 @@ export function LeadForm({
   /** Names of checkbox groups, sent as arrays. */
   lists?: string[];
   button: string;
-  success: { title: string; text: string; values?: Record<string, string> };
+  success: { title: string; text?: string; values?: Record<string, string> };
+  /** Shown after the success text, built from what the server answered. */
+  result?: (data: any) => ReactNode;
   children: (errors: Errors) => ReactNode;
 }) {
   const [state, setState] = useState<"idle" | "sending" | "done">("idle");
+  const [answer, setAnswer] = useState<unknown>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState("");
   const form = useRef<HTMLFormElement>(null);
@@ -289,7 +303,10 @@ export function LeadForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (res.ok) return setState("done");
+      if (res.ok) {
+        setAnswer((await res.json().catch(() => ({}))).data ?? null);
+        return setState("done");
+      }
       const reply = await res.json().catch(() => ({}));
       refuse(reply.fields ?? {});
       setProblem(reply.error ?? "We could not send this. Please try again.");
@@ -305,7 +322,8 @@ export function LeadForm({
         <h3 ref={doneHeading} tabIndex={-1} className="h3 outline-none">
           {t(success.title)}
         </h3>
-        <p className="mt-2 leading-relaxed text-body">{t(success.text, success.values)}</p>
+        {success.text && <p className="mt-2 leading-relaxed text-body">{t(success.text, success.values)}</p>}
+        {result?.(answer)}
         <p className="mt-4">
           {t("In a hurry?")}{" "}
           <a className="link" href={whatsapp(t("Hello Solertia Novarum, I just wrote on your website.") + " ")}>

@@ -32,6 +32,30 @@ export const PLATFORMS = [
 export type Platform = (typeof PLATFORMS)[number]["id"];
 export const platformName = (id: string) => PLATFORMS.find((p) => p.id === id)?.name ?? id;
 
+/** How a product is sold. Prices are in Rwandan francs and shown converted to the visitor's currency. */
+export const PRICE_MODELS = ["free", "one-time", "yearly"] as const;
+export type PriceModel = (typeof PRICE_MODELS)[number];
+export interface Pricing {
+  model: PriceModel;
+  /** Per licence key, in RWF. 0 when free. */
+  price: number;
+  /** Devices one key may be activated on. */
+  seats: number;
+}
+export const FREE: Pricing = { model: "free", price: 0, seats: 1 };
+export const isPaid = (p: Pricing | undefined): p is Pricing & { model: "one-time" | "yearly" } =>
+  Boolean(p && p.model !== "free" && p.price > 0);
+
+/** Ways to pay. The account details are set in the dashboard; only methods with details are offered. */
+export const PAYMENT_METHODS = [
+  { id: "mtn-momo", name: "MTN Mobile Money" },
+  { id: "airtel-money", name: "Airtel Money" },
+  { id: "bank", name: "Bank transfer" },
+] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]["id"];
+/** Where to send money, per method: such as "Pay code 123456, Solertia Novarum Ltd". */
+export type PaymentDetails = Partial<Record<PaymentMethod, string>>;
+
 export interface Picture {
   /** An uploaded picture, /api/site/images/<id>, or one shipped with the site, /img/<file>. */
   src: string;
@@ -84,6 +108,7 @@ export interface ProductEntry {
   downloads: Download[];
   /** "What's new": changes in the latest version. May be empty. */
   notes: string;
+  pricing: Pricing;
 }
 
 /** What lists need: no features, downloads or notes, so the list stays small however many products there are. */
@@ -93,6 +118,7 @@ export interface ProductSummary {
   link: string;
   category: Category;
   platforms: Platform[];
+  pricing: Pricing;
   details?: Omit<ProductDetails, "features">;
 }
 
@@ -115,6 +141,7 @@ export const defaultEntry = (p: Product): ProductEntry => ({
   category: p.category,
   downloads: [],
   notes: "",
+  pricing: FREE,
 });
 
 /**
@@ -133,8 +160,16 @@ export const platformsOf = (e: { link: string; downloads: { platform: string }[]
 ];
 
 export function summarize(e: ProductEntry): ProductSummary {
-  if (e.status === "hidden") return { slug: e.slug, status: e.status, link: "", category: e.category, platforms: [] };
-  const summary: ProductSummary = { slug: e.slug, status: e.status, link: e.link, category: e.category, platforms: platformsOf(e) };
+  if (e.status === "hidden")
+    return { slug: e.slug, status: e.status, link: "", category: e.category, platforms: [], pricing: FREE };
+  const summary: ProductSummary = {
+    slug: e.slug,
+    status: e.status,
+    link: e.link,
+    category: e.category,
+    platforms: platformsOf(e),
+    pricing: e.pricing ?? FREE,
+  };
   if (e.details) {
     const { features: _, ...short } = e.details;
     summary.details = short;
@@ -154,6 +189,7 @@ export interface Listing extends ProductDetails {
   link: string;
   category: Category;
   platforms: Platform[];
+  pricing: Pricing;
   /** Only once the product's own page has loaded them. */
   downloads: PublicDownload[];
   notes: string;
@@ -171,6 +207,7 @@ export function toListing(e: ProductSummary | ProductPublic): Listing | null {
     link: e.link,
     category: e.category,
     platforms: full ? platformsOf(e) : e.platforms,
+    pricing: e.pricing ?? FREE,
     downloads: full ? e.downloads : [],
     notes: full ? e.notes : "",
   };

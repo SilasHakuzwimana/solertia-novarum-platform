@@ -8,7 +8,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { StaticRouter } from "react-router-dom";
 import App from "../src/App";
-import { CATEGORIES } from "../src/site/catalog";
+import { CATEGORIES, PAYMENT_METHODS } from "../src/site/catalog";
 import { MESSAGES } from "../src/site/checks";
 import { LANGUAGES, setLanguage, type Dictionary } from "../src/site/i18n";
 import { JOB_TYPES, PLAN_GROUPS } from "../src/site/pricing";
@@ -17,7 +17,7 @@ import { LEVELS, QUESTIONS } from "../src/site/placement";
 
 /** Names and code that read the same everywhere. */
 const UNTRANSLATED =
-  /^(https:\/\/|Umuhanda Prep|Solertia|Novarum|3\.5|\+250 7XX XXX XXX|Educatum|Solertia Novarum Ltd|\d[\d /]*|\d+|List|Set|Queue|a == b|a = b|a\.equals\(b\)|HTML5 and CSS3|Bigaga, .*|Java|JavaScript|TypeScript|Python|C|C\+\+|PHP|Go|Rust|Dart|Spring Boot|Node\.js|Express\.js|Nest\.?JS|Next\.js|Vue\.js|Angular|Laravel|Django|Flask|FastAPI|PostgreSQL|MySQL|MongoDB|Firebase|Supabase|Flutter|React|React Native|HTML5|CSS3|Figma|Adobe Photoshop|Adobe Animate \(Flash\)|Blender|Docker|Kubernetes|GitHub Actions)$/;
+  /^(https:\/\/|Umuhanda Prep|MTN Mobile Money|Airtel Money|WhatsApp|Solertia|Novarum|3\.5|\+250 7XX XXX XXX|Educatum|Solertia Novarum Ltd|\d[\d /]*|\d+|List|Set|Queue|a == b|a = b|a\.equals\(b\)|HTML5 and CSS3|Bigaga, .*|Java|JavaScript|TypeScript|Python|C|C\+\+|PHP|Go|Rust|Dart|Spring Boot|Node\.js|Express\.js|Nest\.?JS|Next\.js|Vue\.js|Angular|Laravel|Django|Flask|FastAPI|PostgreSQL|MySQL|MongoDB|Firebase|Supabase|Flutter|React|React Native|HTML5|CSS3|Figma|Adobe Photoshop|Adobe Animate \(Flash\)|Blender|Docker|Kubernetes|GitHub Actions)$/;
 
 function collect(): string[] {
   const keys = new Set<string>(Object.values(MESSAGES));
@@ -28,7 +28,7 @@ function collect(): string[] {
     renderToString(createElement(StaticRouter, { location: url }, createElement(App)));
   }
   setLanguage("en");
-  ["Your subject", "All", ...JOB_TYPES, ...CATEGORIES.map((c) => c.name)].forEach((s) => keys.add(s));
+  ["Your subject", "All", ...JOB_TYPES, ...CATEGORIES.map((c) => c.name), ...PAYMENT_METHODS.map((m) => m.name)].forEach((s) => keys.add(s));
   for (const g of PLAN_GROUPS) for (const p of g.plans) keys.add(p.unit);
   for (const q of QUESTIONS) [q.prompt, q.why, ...q.options].forEach((s) => keys.add(s));
   Object.entries(LEVELS).flat().forEach((s) => keys.add(s));
@@ -46,10 +46,16 @@ function collect(): string[] {
     for (const [s] of block[1].matchAll(/"(?:[^"\\]|\\.)*"/g)) keys.add(JSON.parse(s));
   for (const [, s] of forms.matchAll(/setProblem\((?:reply\.error \?\? )?("(?:[^"\\]|\\.)+")/g))
     keys.add(JSON.parse(s));
+  // Labels of fields that appear only once the page runs, such as the order form
+  for (const [, s] of forms.matchAll(/\b(?:label|hint|button)="([^"]+)"/g)) keys.add(s);
   const controller = fs.readFileSync("src/controllers/submission.controller.ts", "utf8");
   for (const block of controller.matchAll(/subject: (".*")|paragraphs: \[([\s\S]*?)\]/g))
     for (const [s] of block[0].matchAll(/"(?:[^"\\]|\\.)*"/g)) keys.add(JSON.parse(s));
-  for (const file of ["src/controllers/submission.controller.ts", "src/middleware/rate-limit.ts"])
+  // Each part of an email, up to the next part, so sentences chosen by a condition are found too
+  const sales = fs.readFileSync("src/routes/sales.routes.ts", "utf8");
+  for (const [block] of sales.matchAll(/(?:subject|paragraphs|closing):[\s\S]*?(?=\n\s*(?:values|paragraphs|details|closing)\b|\n\s*\})/g))
+    for (const [s] of block.matchAll(/"(?:[^"\\]|\\.)*"/g)) keys.add(JSON.parse(s));
+  for (const file of ["src/controllers/submission.controller.ts", "src/middleware/rate-limit.ts", "src/services/sales.service.ts"])
     for (const [s] of fs.readFileSync(file, "utf8").matchAll(/"[^"\n]*(?:WhatsApp(?: us on)? \+|Please try again\.)[^"\n]*"/g))
       keys.add(JSON.parse(s));
   keys.delete("");

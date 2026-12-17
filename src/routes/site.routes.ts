@@ -13,7 +13,7 @@ import {
   updateProduct,
   type SaveResult,
 } from "../services/catalog.service";
-import { productSchema, publicStories, storiesSchema } from "../services/content-schemas";
+import { paymentSchema, productSchema, publicStories, storiesSchema } from "../services/content-schemas";
 import { getDbPool, isDatabaseConnected } from "../services/database.service";
 import { getRates, pruneImages, readSetting, writeSetting } from "../services/site-settings";
 import { SLUG, summarize, toPublic, type Story } from "../site/catalog";
@@ -154,7 +154,12 @@ router.get("/admin/stories", requireAdmin, async (_req, res) => {
   res.json({ success: true, data: await readSetting<Story[]>("stories", []) });
 });
 
-const SCHEMAS = { prices: pricesSchema, jobs: jobsSchema, social: socialSchema, stories: storiesSchema };
+// Account details are public once someone orders, but only staff edit them here
+router.get("/admin/payment", requireAdmin, async (_req, res) => {
+  res.json({ success: true, data: await readSetting("payment", {}) });
+});
+
+const SCHEMAS = { prices: pricesSchema, jobs: jobsSchema, social: socialSchema, stories: storiesSchema, payment: paymentSchema };
 for (const [key, schema] of Object.entries(SCHEMAS))
   router.post(`/${key}`, requireAdmin, async (req, res) => {
     const parsed = (schema as z.ZodType).safeParse(req.body?.value);

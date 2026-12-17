@@ -18,6 +18,9 @@
     "test": "tsx --test tests/*.test.ts",
     "migrate": "node db/migrate.js",
     "init-db": "pnpm tsx src/scripts/init-db.ts",
+    "licence-keypair": "node scripts/licence-keypair.mjs",
+    "tunnel:api": "node scripts/tunnel-api.mjs",
+    "test:pawapay": "tsx --test tests/pawapay.contract.ts",
     "clean": "rm -rf dist dist-ssr"
   },
   "dependencies": {

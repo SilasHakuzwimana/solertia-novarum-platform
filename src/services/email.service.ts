@@ -344,7 +344,7 @@ export class EmailService {
   static async sendConfirmation(
     to: string,
     person: string,
-    { subject, paragraphs, values }: Confirmation,
+    { subject, paragraphs, values, details = [], closing = [] }: Confirmation,
     language: Language,
   ): Promise<boolean> {
     const t = translatorFor(language);
@@ -357,6 +357,14 @@ export class EmailService {
         heading: t(subject, values),
         bodyHtml: `<p>${t("Hello {name},", { name: escapeHtml(person) })}</p>
           ${paragraphs.map((p) => `<p>${t(p, values)}</p>`).join("")}
+          ${
+            details.length
+              ? `<div style="margin:16px 0; padding:14px 16px; border:1px solid ${palette.border}; border-radius:8px; background:${palette.bg};">${details
+                  .map((d) => `<p dir="auto" style="margin:4px 0; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:15px; white-space:pre-wrap;">${escapeHtml(d)}</p>`)
+                  .join("")}</div>`
+              : ""
+          }
+          ${closing.map((p) => `<p>${t(p, values)}</p>`).join("")}
           <p>${t("If it is urgent, call or WhatsApp us on {phone}.", {
             phone: `<span dir="ltr">${COMPANY_PHONE}</span>`,
           })}</p>`,

@@ -23,6 +23,7 @@ const fromRow = (r: any): Row => ({
   ...(r.details ? { details: r.details } : {}),
   downloads: r.downloads ?? [],
   notes: r.notes ?? "",
+  pricing: { model: r.price_model, price: r.price, seats: r.seats },
   version: r.version,
 });
 
@@ -79,10 +80,21 @@ export async function createProduct(entry: ProductEntry): Promise<SaveResult> {
   }
   try {
     const { rows } = await getDbPool().query(
-      `INSERT INTO products (slug, position, status, link, category, details, downloads, notes)
-       VALUES ($1, (SELECT COALESCE(MAX(position) + 1, 0) FROM products), $2, $3, $4, $5, $6, $7)
+      `INSERT INTO products (slug, position, status, link, category, details, downloads, notes, price_model, price, seats)
+       VALUES ($1, (SELECT COALESCE(MAX(position) + 1, 0) FROM products), $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
-      [entry.slug, entry.status, entry.link, entry.category, entry.details ?? null, JSON.stringify(entry.downloads), entry.notes],
+      [
+        entry.slug,
+        entry.status,
+        entry.link,
+        entry.category,
+        entry.details ?? null,
+        JSON.stringify(entry.downloads),
+        entry.notes,
+        entry.pricing.model,
+        entry.pricing.price,
+        entry.pricing.seats,
+      ],
     );
     return { ok: true, product: fromRow(rows[0]) };
   } catch (err: any) {
@@ -127,9 +139,22 @@ export async function updateProduct(slug: string, entry: ProductEntry, version: 
     }
     const { rows } = await client.query(
       `UPDATE products SET slug = $1, status = $2, link = $3, category = $4, details = $5, downloads = $6, notes = $7,
-              version = version + 1, updated_at = NOW()
+              price_model = $10, price = $11, seats = $12, version = version + 1, updated_at = NOW()
        WHERE slug = $8 AND version = $9 RETURNING *`,
-      [next.slug, next.status, next.link, next.category, next.details ?? null, JSON.stringify(next.downloads), next.notes, slug, version],
+      [
+        next.slug,
+        next.status,
+        next.link,
+        next.category,
+        next.details ?? null,
+        JSON.stringify(next.downloads),
+        next.notes,
+        slug,
+        version,
+        next.pricing.model,
+        next.pricing.price,
+        next.pricing.seats,
+      ],
     );
     if (!rows[0]) {
       await client.query("ROLLBACK");

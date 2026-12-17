@@ -21,10 +21,12 @@ export const requireAdmin = async (req: Request, res: Response, next: NextFuncti
   if (!token)
     return void res.status(401).json({ success: false, error: "Authentication required" });
   try {
-    if (!(await getSession(token)))
+    const session = await getSession(token);
+    if (!session)
       return void res
         .status(401)
         .json({ success: false, error: "Your session has expired. Please sign in again." });
+    res.locals.admin = session; // who did it, for records such as a confirmed payment
     next();
   } catch (err) {
     next(err);

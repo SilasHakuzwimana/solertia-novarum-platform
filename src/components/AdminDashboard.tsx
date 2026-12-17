@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Globe, Inbox as InboxIcon, LayoutDashboard, MessageSquareQuote, Package } from "lucide-react";
+import { Globe, Inbox as InboxIcon, LayoutDashboard, MessageSquareQuote, Package, ReceiptText } from "lucide-react";
 import { DashboardHeader } from "./dashboard/DashboardHeader";
 import { AuthScreen } from "./dashboard/AuthScreen";
 import { Inbox } from "./dashboard/Inbox";
 import { WebsiteSettings } from "./dashboard/WebsiteSettings";
 import { ProductsManager } from "./dashboard/ProductsManager";
 import { StoriesManager } from "./dashboard/StoriesManager";
+import { OrdersManager } from "./dashboard/OrdersManager";
 import { StatsCards } from "./dashboard/StatsCards";
 import { AuthService } from "../api/auth.service";
 import { AdminService } from "../api/admin.service";
@@ -18,6 +19,7 @@ const ReportingPanel = React.lazy(() => import("./ReportingPanel"));
 const TABS = [
   { key: "inbox" as const, label: "Inbox", icon: InboxIcon },
   { key: "overview" as const, label: "Overview and announcement", icon: LayoutDashboard },
+  { key: "orders" as const, label: "Orders and licences", icon: ReceiptText },
   { key: "products" as const, label: "Products", icon: Package },
   { key: "stories" as const, label: "Client stories", icon: MessageSquareQuote },
   { key: "site" as const, label: "Website", icon: Globe },
@@ -473,6 +475,8 @@ response.status === 200 && response.data?.success
           />
         ) : activeTab === "site" ? (
           <WebsiteSettings />
+        ) : activeTab === "orders" ? (
+          <OrdersManager />
         ) : activeTab === "products" ? (
           <ProductsManager />
         ) : activeTab === "stories" ? (

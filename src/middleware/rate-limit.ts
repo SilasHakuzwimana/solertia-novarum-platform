@@ -61,3 +61,11 @@ export const authLimiter = limiter(
   "Too many attempts. Please wait 15 minutes and try again.",
   new SharedStore("auth:"),
 );
+
+/** Apps activating licence keys. Keys cannot be guessed, but this keeps anyone from trying. */
+export const licenceLimiter = limiter(
+  15,
+  120,
+  "Too many licence checks from this network. Please try again in 15 minutes.",
+  new SharedStore("licence:"),
+);

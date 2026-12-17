@@ -12,6 +12,11 @@ export const MESSAGES = {
   message: "Write a short message.",
   choice: "Choose an answer from the list.",
   link: "Enter a full link that starts with https://",
+  method: "Choose how you will pay.",
+  renewOne: "Renew one licence key at a time.",
+  renewKey: "Check the licence key. It must be a yearly key for this product that has not been cancelled.",
+  momoPhone: "Enter the Rwandan mobile money number that will pay, such as 078 123 4567.",
+  notForSale: "This product cannot be ordered online yet. Please contact us.",
 } as const;
 
 /**

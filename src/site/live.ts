@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from "react";
-import type { ProductPublic, ProductSummary, PublicStory } from "./catalog";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { PaymentMethod, ProductPublic, ProductSummary, PublicStory } from "./catalog";
+import { CURRENCIES, type Currency, type Rates } from "./pricing";
 
 /** What the site has heard from the API so far. Never changed in place, so React sees each answer. */
 export interface Remote<T> {
@@ -53,3 +54,27 @@ export function useProductDetails(slug: string) {
 }
 /** Published client stories. */
 export const useStories = remote<PublicStory[]>("/api/site/stories");
+
+/** Today's exchange rates, for prices shown in the visitor's currency. */
+export const useRates = remote<{ rates: Rates | null }>("/api/site/prices");
+/** The ways to pay that staff have given account details for. */
+export const usePaymentMethods = remote<{ id: PaymentMethod; automatic: boolean }[]>("/api/orders/methods");
+
+/**
+ * The currency the visitor chose on the pricing page, or a guess from their time zone.
+ * RWF until the page runs in the browser, as it was prerendered.
+ */
+export function useCurrency(): Currency {
+  const [currency, setCurrency] = useState<Currency>("RWF");
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem("currency");
+    } catch {
+      /* storage is blocked; the guess works */
+    }
+    const inRwanda = Intl.DateTimeFormat().resolvedOptions().timeZone === "Africa/Kigali";
+    setCurrency((CURRENCIES as readonly string[]).includes(saved ?? "") ? (saved as Currency) : inRwanda ? "RWF" : "USD");
+  }, []);
+  return currency;
+}
