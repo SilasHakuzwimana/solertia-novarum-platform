@@ -48,16 +48,75 @@ export class AdminService {
     });
   }
 
-  /** Prices, job openings or social links, as one document. */
-  static getSite(path: "prices" | "admin/jobs" | "social"): Promise<any> {
+  /** Prices, job openings, social links or client stories, as one document. */
+  static getSite(path: "prices" | "admin/jobs" | "social" | "admin/stories"): Promise<any> {
     return apiClient.fetchWithTimeout(`/api/site/${path}`);
   }
 
-  static saveSite(key: "prices" | "jobs" | "social", value: unknown): Promise<any> {
+  /** Every product, with downloads counted per file. */
+  static getProducts(): Promise<any> {
+    return apiClient.fetchWithTimeout("/api/site/admin/products");
+  }
+
+  static createProduct(value: unknown): Promise<any> {
+    return apiClient.fetchWithTimeout("/api/site/admin/products", { method: "POST", body: JSON.stringify({ value }) });
+  }
+
+  /** Refused with 409 when someone saved the product after `version` was read. */
+  static updateProduct(slug: string, value: unknown, version: number): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/site/admin/products/${encodeURIComponent(slug)}`, {
+      method: "PUT",
+      body: JSON.stringify({ value, version }),
+    });
+  }
+
+  static deleteProduct(slug: string): Promise<any> {
+    return apiClient.fetchWithTimeout(`/api/site/admin/products/${encodeURIComponent(slug)}`, { method: "DELETE" });
+  }
+
+  static reorderProducts(slugs: string[]): Promise<any> {
+    return apiClient.fetchWithTimeout("/api/site/admin/products-order", { method: "PUT", body: JSON.stringify({ slugs }) });
+  }
+
+  static saveSite(key: "prices" | "jobs" | "social" | "stories", value: unknown): Promise<any> {
     return apiClient.fetchWithTimeout(`/api/site/${key}`, {
       method: "POST",
       body: JSON.stringify({ value }),
     });
+  }
+
+  /**
+   * Shrinks a picture in the browser to at most `longest` pixels on its longer side, then stores it.
+   * Phones take photos of several megabytes; visitors on weak connections should not download them.
+   */
+  static async uploadImage(
+    file: File,
+    longest = 1600,
+  ): Promise<{ src: string; width: number; height: number } | { error: string }> {
+    const bitmap = await createImageBitmap(file).catch(() => null);
+    if (!bitmap) return { error: "This file is not a picture the browser can read. Try a JPEG, PNG or WebP." };
+    const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
+    const width = Math.round(bitmap.width * scale);
+    const height = Math.round(bitmap.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    // Browsers that cannot write WebP give a PNG instead
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", 0.85));
+    if (!blob) return { error: "The picture could not be prepared. Try another file." };
+    try {
+      const res = await fetch("/api/site/images", {
+        method: "POST",
+        headers: { "Content-Type": blob.type, Accept: "application/json" },
+        body: blob,
+      });
+      const body = await res.json().catch(() => ({}));
+      return res.ok ? { src: body.data.src, width, height } : { error: body.error ?? "Not uploaded. Try again." };
+    } catch {
+      return { error: "No connection. Try again." };
+    }
   }
 
   static updateRecord(

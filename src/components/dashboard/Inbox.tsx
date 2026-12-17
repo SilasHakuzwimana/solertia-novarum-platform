@@ -111,7 +111,7 @@ function toEnquiries(p: Partnership[], a: Application[], l: Lead[]): Enquiry[] {
       group: r.kind === "contact" ? "message" : r.kind,
       name: r.full_name,
       organization: r.organization ?? "",
-      about: r.product ? labelFor(r.product) : r.subject || "Message",
+      about: r.product ? r.subject || labelFor(r.product) : r.subject || "Message",
       text: r.message ?? "",
       details: filled([
         ["Role", r.role],

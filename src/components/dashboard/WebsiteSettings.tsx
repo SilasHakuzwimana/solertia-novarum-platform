@@ -3,22 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { AdminService } from "../../api/admin.service";
 import { JOB_TYPES, PLAN_GROUPS, convert, money, type Job, type Rates } from "../../site/pricing";
 import { NETWORKS, type SocialLinks } from "../../site/social";
-
-const input =
-  "mt-1.5 block w-full rounded-lg border border-line-strong bg-page px-3 py-2.5 font-normal text-ink focus:border-azure focus:outline-3 focus:outline-azure/25";
-const quiet =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line-strong px-4 font-semibold text-ink hover:bg-mist disabled:opacity-60";
-const primary =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand px-5 font-semibold text-white hover:bg-brand-deep disabled:opacity-60";
-
-type Result = { ok: boolean; text: string };
-const Status = ({ result }: { result: Result }) => (
-  <p role="status" className={`text-sm ${result.ok ? "text-jade" : "text-red-700"}`}>
-    {result.text}
-  </p>
-);
-const CLEAR: Result = { ok: true, text: "" };
-const LOAD_FAILED: Result = { ok: false, text: "Could not load what is saved. Refresh before you change anything." };
+import { CLEAR, LOAD_FAILED, Status, input, primary, quiet } from "./form-kit";
 
 function Prices() {
   const [amounts, setAmounts] = useState<Record<string, string> | null>(null);
