@@ -66,6 +66,43 @@ Open **Website**. Each part has its own save button.
 - **Job openings**: choose **Add a job** and fill in the title, type, place, last day to apply and description. A job leaves the site after its last day. With no jobs, the careers page still invites general applications.
 - **Social links** appear as icons at the bottom of the site. Leave a network empty to hide it.
 
+## Manage products
+
+Open **Products** for the list of every product, with how often each was downloaded in the last 30 days and in all. With many products, type in **Find a product**.
+
+- **Order**: use the arrows, then **Save the order**. The first 4 appear on the home page and the first 5 in the footer; the products page shows them all, with a filter by category.
+- **Edit** opens one product. Choose **Save the product** when you are done. If a colleague saved the same product in the meantime, your save is refused rather than overwriting theirs: copy your changes, reload, and save again.
+- **Status**: *In development* shows the badge and a waiting-list form. *Available* shows "Available now", the downloads, and an **Open** button when the product has a browser link. *Hidden* removes the product from the site, and its page says it was not found.
+- **Category** groups products on the products page: education, security, utilities, productivity, media, business, communication or developer tools. A new category needs a developer, because its name is translated.
+- **Umuhanda Prep and Educatum** are written into the site and translated into every language. Their status, category, link, downloads and "What's new" change here; ask a developer to change their text. They can be hidden, not deleted.
+- **Add a product** for anything new. Give it a name, a tagline, a summary, who it is for, up to 8 features and a picture. Its address, such as `/products/swift-files`, follows the name until you save; changing it later breaks links people saved. A new product is shown in the language you write it in.
+- **Pictures** are made smaller before they are uploaded, so any photo or screenshot will do. Describe what each picture shows, for people who cannot see it.
+
+Changes reach visitors within about a minute. Interest in any product arrives in the inbox, under **Product interest**, with the product's name.
+
+### Offer a download
+
+1. Put the file where it can be downloaded quickly, such as a GitHub release or a storage bucket, and copy its `https://` link. For phone apps, use the store page instead.
+2. In the product, choose **Add a file**: the system, a label such as "64-bit installer", the version, the release date, the link, the size and what it needs, such as "Windows 10 or later".
+3. Add the SHA-256 checksum, so people can check the file is the one you published. On Windows: `certutil -hashfile setup.exe SHA256`. On macOS or Linux: `shasum -a 256 setup.dmg`.
+4. Set the status to *Available* and save.
+
+Visitors see their own system's file first. Each download is counted; robots and link previews are not. For a new version, change the link, version, date, size and checksum of the file, and describe the changes under **What's new**.
+
+Sign Windows and macOS installers with a code-signing certificate. Without one, Windows and macOS warn people that the file may be unsafe, which matters most for security software such as an antivirus.
+
+## Add client stories
+
+Open **Client stories** and choose **Add a story**.
+
+1. Paste the client's words as they said or wrote them, with their name, and their role and organization if they agree.
+2. Choose the service it is about. The story then also appears on that service's page.
+3. Add a photo or logo if you have one; otherwise the site shows their initials.
+4. For a case study, open **Case study** and write the title, the challenge, what you did and the result. Numbers make it convincing.
+5. Tick **Show on the site** and choose **Save stories**.
+
+Publish a person's words, name and photo only with their written permission. Untick **Show on the site** to keep a story as a draft. The section "What our clients say" appears on the site once one story is published.
+
 ## Make a report
 
 1. Choose **Reports** at the top.
