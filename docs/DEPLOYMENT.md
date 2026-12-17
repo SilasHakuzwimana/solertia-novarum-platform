@@ -49,6 +49,8 @@ In the Vercel project, open **Settings → Environment Variables** and add these
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_USERNAME` | The first admin |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE` | `smtp.gmail.com`, `587`, `false` |
 | `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM` | The mailbox, its app password and the sender shown |
+| `LICENCE_PRIVATE_KEY` | For paid products: the output of `pnpm licence-keypair` |
+| `PAWAPAY_ENV`, `PAWAPAY_API_TOKEN` | For MTN and Airtel through pawaPay; see [Mobile money](#mobile-money) |
 
 New values only take effect after a redeploy. For Preview, use a **different database**. Otherwise test deployments change the real one.
 
@@ -102,6 +104,23 @@ docker run -p 3004:3004 --env-file .env -e NODE_ENV=production solertia-website
 | `NOTIFY_EMAIL` | No | Where new enquiries are announced |
 | `EMAIL_SUPPORT` | No | Reply address on emails to visitors |
 | `PORT` | No | Port of `server.ts`; 3004 if empty |
+| `LICENCE_PRIVATE_KEY` | To sell products | Ed25519 key, from `pnpm licence-keypair`, that signs licence files. Make it once: a new one invalidates every licence file until apps go online |
+| `PAWAPAY_ENV` | For pawaPay | `sandbox` or `production` |
+| `PAWAPAY_API_TOKEN` | For pawaPay | Token from the dashboard of that environment. Without both, staff confirm mobile money by hand |
+
+## Mobile money
+
+MTN and Airtel payments are collected by pawaPay. Sandbox and production are separate accounts with separate tokens: [dashboard.sandbox.pawapay.io](https://dashboard.sandbox.pawapay.io) and [dashboard.pawapay.io](https://dashboard.pawapay.io).
+
+To go live:
+
+1. Finish testing in the sandbox: `pnpm test:pawapay` passes.
+2. In the **production** dashboard, set **Callback URLs → Deposits** to `https://solertianovarum.vercel.app/api/orders/pawapay/callback` (the domain, once connected). Leave Checkouts and Refunds empty, and leave **API Security** off: the server does not sign its requests.
+3. Create a production API token. Put it in Vercel only, with `PAWAPAY_ENV=production`, never in a local `.env`: with it there, an order on your computer asks a real phone for real money.
+4. Set `LICENCE_PRIVATE_KEY` if it is not set yet, and redeploy.
+5. Buy the cheapest product with a real MTN number, then with Airtel, and check the keys arrive. Refund yourself from the pawaPay dashboard.
+
+Leave the **IP allowlist** empty: Vercel's addresses change.
 
 ## Email
 
@@ -117,6 +136,8 @@ Gmail with an app password works from the first day. Once you own the domain, ve
 
 | Problem | Likely cause |
 | --- | --- |
+| Mobile money orders stay *Awaiting payment* | Check the callback URL in the pawaPay dashboard and the logs for `[pawapay]`. The order page also asks pawaPay itself, so a customer who keeps it open is confirmed anyway. |
+| Apps say licences are not set up | `LICENCE_PRIVATE_KEY` is missing or not an Ed25519 key. |
 | `/api/health` says `unavailable` | Wrong `DATABASE_URL` or `DATABASE_SSL`. The logs show the reason after `[db]`. |
 | The API is slow | The function and the database are in different regions. Check the region as in step 3. On Neon's free plan, the first request after a quiet period also waits for the database to wake. |
 | No emails | Wrong SMTP values, or a Resend sender on a domain that is not verified. Look for `[email]` in the logs. |

@@ -6,6 +6,10 @@ For staff who answer enquiries and keep the website up to date. You need no tech
 - [Answer enquiries](#answer-enquiries)
 - [Change the announcement](#change-the-announcement)
 - [Change prices, jobs and social links](#change-prices-jobs-and-social-links)
+- [Manage products](#manage-products)
+- [Sell products](#sell-products)
+- [Manage licence keys](#manage-licence-keys)
+- [Add client stories](#add-client-stories)
 - [Make a report](#make-a-report)
 - [Add a colleague](#add-a-colleague)
 - [What visitors see](#what-visitors-see)
@@ -65,6 +69,7 @@ Open **Website**. Each part has its own save button.
 - **Starting prices** are in Rwandan francs. The site converts them to the visitor's currency. An empty price shows "Price on request", and 0 shows "Free".
 - **Job openings**: choose **Add a job** and fill in the title, type, place, last day to apply and description. A job leaves the site after its last day. With no jobs, the careers page still invites general applications.
 - **Social links** appear as icons at the bottom of the site. Leave a network empty to hide it.
+- **Payment details** are the accounts customers pay into for products: MTN Mobile Money, Airtel Money and bank transfer. Customers see them after ordering and in the order email. Leave one empty to stop offering it. When pawaPay is set up, MTN and Airtel payments are collected automatically and their boxes are not used; see [Sell products](#sell-products).
 
 ## Manage products
 
@@ -76,6 +81,7 @@ Open **Products** for the list of every product, with how often each was downloa
 - **Category** groups products on the products page: education, security, utilities, productivity, media, business, communication or developer tools. A new category needs a developer, because its name is translated.
 - **Umuhanda Prep and Educatum** are written into the site and translated into every language. Their status, category, link, downloads and "What's new" change here; ask a developer to change their text. They can be hidden, not deleted.
 - **Add a product** for anything new. Give it a name, a tagline, a summary, who it is for, up to 8 features and a picture. Its address, such as `/products/swift-files`, follows the name until you save; changing it later breaks links people saved. A new product is shown in the language you write it in.
+- **Price**: *Free*, *One-time purchase* (the key never expires) or *Yearly licence* (renewed each year). A paid product needs a price of at least 100 RWF and the number of devices each key works on. Once it is *Available*, its page shows the price and an order form.
 - **Pictures** are made smaller before they are uploaded, so any photo or screenshot will do. Describe what each picture shows, for people who cannot see it.
 
 Changes reach visitors within about a minute. Interest in any product arrives in the inbox, under **Product interest**, with the product's name.
@@ -90,6 +96,36 @@ Changes reach visitors within about a minute. Interest in any product arrives in
 Visitors see their own system's file first. Each download is counted; robots and link previews are not. For a new version, change the link, version, date, size and checksum of the file, and describe the changes under **What's new**.
 
 Sign Windows and macOS installers with a code-signing certificate. Without one, Windows and macOS warn people that the file may be unsafe, which matters most for security software such as an antivirus.
+
+## Sell products
+
+Open **Orders and licences**. New orders are listed under *Awaiting payment*; search by order number (such as `SN-7K3Q9A`), name, email or phone.
+
+**MTN and Airtel through pawaPay.** The customer gets a payment request on their phone and enters their PIN. When pawaPay confirms the money, the order becomes *Paid* by itself and the customer receives their licence keys by email. You do nothing. The order shows the pawaPay status and the provider's transaction ID. If the customer declines or has too little money, the page tells them why in their language and lets them try again.
+
+If an order shows **IN_RECONCILIATION**, the amount received did not match the order, or pawaPay is still checking. No keys were sent. Look the payment up in the pawaPay dashboard before you confirm it by hand.
+
+**Bank transfer, or mobile money without pawaPay.** The customer is told to pay into your account with the order number as the reference. When the money arrives:
+
+1. Check the amount and the order number in the bank statement or MoMo message.
+2. Type the transaction ID into the order and choose **Mark as paid and send keys**.
+3. The keys are emailed and shown to you **once**. If the page says the email did not go out, copy the keys and send them yourself: they cannot be shown again.
+
+**Cancel order** only when no money arrived. A paid order cannot be cancelled.
+
+A **renewal** is an order for a yearly product with the customer's current key filled in. Paying it adds a year to that key; no new key is made.
+
+## Manage licence keys
+
+Under **Licence keys**, search by the last four characters of a key, the whole key, an email, a product or an order number. Only the last four characters are kept in readable form, so nobody, staff included, can read a key back.
+
+- **Remove** a device when a customer changes computer: the key gets a free place.
+- **Remove all devices**: every device must activate again.
+- **Cancel key** stops it from activating; apps stop working when they next check in, within a week. **Restore key** undoes it.
+- **Add a year** extends a yearly key without an order, for a payment that came outside the site.
+- **Replace key** when a customer lost theirs: a new key is emailed and shown to you once, and the old one stops working.
+
+Apps check in online about once a week and work offline in between.
 
 ## Add client stories
 
@@ -132,4 +168,6 @@ Reports cover project requests and academy applications. They contain personal d
 | "Too many attempts" | Wait 15 minutes. |
 | "Please verify your email first" | Enter the code sent when the account was created, or ask for a new one. |
 | A change is not on the site | Reload the page. Check that you used the save button of that part. |
+| A customer paid but has no key | Search the order. If it is still *Awaiting payment*, check the payment and mark it as paid. If it is *Paid*, use **Replace key** on its licence to send a new one. |
+| "This key is already in use on 2 devices" | The customer reached the device limit. Remove the old device under **Licence keys**. |
 | "Not saved" | Check your connection and try again. If it continues, tell the developer what you were doing and when. |

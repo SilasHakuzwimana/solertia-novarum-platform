@@ -23,6 +23,9 @@ Follow the quick start in the [README](../README.md). Two details:
 | `pnpm serve` | Runs the server on an existing build |
 | `pnpm start` | Builds, then runs the server |
 | `pnpm migrate` | Applies database changes by hand |
+| `pnpm licence-keypair` | Makes the key pair that signs licence files |
+| `pnpm tunnel:api` | Gives the local API a public address for pawaPay sandbox callbacks, and prints the callback URL |
+| `pnpm test:pawapay` | Runs our pawaPay client against the real pawaPay sandbox with its test numbers |
 
 The API tests run only when `TEST_DATABASE_URL` is set. **They erase that database**, so use an empty one made for testing:
 
@@ -42,6 +45,10 @@ Public pages are React, turned into HTML at build time for each language, then m
 | `src/site/checks.ts`, `src/site/phone.ts` | Rules shared by the forms and the server |
 | `src/site/pricing.ts` | Plans and currencies; the amounts are set in the dashboard |
 | `src/site/catalog.ts`, `src/site/live.ts` | Products and client stories managed in the dashboard, and how pages load them |
+| `src/site/payment-failures.ts` | What customers read when a mobile money payment fails, per pawaPay failure code |
+| `src/routes/sales.routes.ts`, `src/services/sales.service.ts` | Orders, payments, licence keys and activation |
+| `src/services/licence.service.ts` | Key format, hashing, and signing licence files |
+| `src/services/pawapay.service.ts` | The pawaPay client |
 | `src/site/meta.ts` | Page titles, descriptions and the list of pages |
 | `src/site/locales/` | Translations, one file per language |
 | `src/components/` | Admin dashboard |
@@ -77,6 +84,14 @@ Everything is JSON. A failed check answers 400 with `error` and, per field, `fie
 | `PUT /api/site/admin/products-order` | Admin | The order of the products |
 | `POST /api/site/images` | Admin | Store a JPEG, PNG or WebP picture sent as the request body |
 | `GET /api/stats/...`, `POST /api/email/send-report` | Admin | Statistics and reports |
+| `GET /api/orders/methods` | Public | Ways to pay, and which pawaPay collects |
+| `POST /api/orders` | Public | Order a paid product; starts the pawaPay prompt for MTN and Airtel |
+| `GET /api/orders/:reference/payment`, `POST /api/orders/:reference/pay` | Public | Where a mobile money payment stands; a new prompt after a failed one |
+| `POST /api/orders/pawapay/callback` | pawaPay | A deposit ended. Only a hint: the result is read back from pawaPay |
+| `GET /api/licences/public-key`, `POST /api/licences/activate`, `/deactivate` | Apps | Licence activation, see below |
+| `GET /api/orders/admin`, `POST /api/orders/admin/:id/paid`, `/cancel` | Admin | Orders, confirming payment by hand, cancelling |
+| `GET /api/licences/admin`, `POST /api/licences/admin/:id/{revoke,restore,extend,reset,replace}`, `DELETE .../devices/:device` | Admin | Licence keys and their devices |
+| `GET /api/site/admin/payment`, `POST /api/site/payment` | Admin | Account details customers pay into |
 
 ## Common changes
 
@@ -125,12 +140,55 @@ English sits in the code, and is the key in every language file:
 - Keep anything in curly brackets, such as `{name}`, and any tags as they are.
 - If you change an English sentence, change its key in every file. `pnpm test` lists what is missing or no longer used.
 
+## Licences and payments
+
+**Keys** look like `7K3Q9-ABCDE-FGHJK-MNPQR`: 20 characters of Crockford base 32 (100 bits), so they cannot be guessed and survive being read aloud. Only a SHA-256 hash is stored, with the last four characters for staff to search. Typing is forgiving: case, spaces and dashes are ignored, and O and I or L are read as 0 and 1.
+
+**Activation.** An app sends the key once and gets a licence file signed with Ed25519, then works offline:
+
+```http
+POST /api/licences/activate
+{ "key": "7K3Q9-ABCDE-FGHJK-MNPQR", "product": "guard", "device": "<stable id, 8-64 of A-Z a-z 0-9 . _ : ->", "name": "Aline's laptop" }
+
+200 { "success": true, "data": { "licence": "<payload>.<signature>", "expires": "2027-12-17T…" | null, "seats": 2, "devices": 1 } }
+4xx { "success": false, "error": "…", "code": "invalid" | "revoked" | "expired" | "device-limit" | "unavailable" }
+```
+
+The payload holds `licence`, `key` (last four), `product`, `device`, `model`, `seats`, `expires`, `issued` and `refresh`. The app embeds the public key (`GET /api/licences/public-key`, or the output of `pnpm licence-keypair`) and checks the file at every start:
+
+```js
+import { verify } from "node:crypto";
+
+function readLicence(file, publicKeyPem, deviceId, product) {
+  const [body, signature] = file.split(".");
+  if (!verify(null, Buffer.from(body), publicKeyPem, Buffer.from(signature, "base64url"))) return null;
+  const licence = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+  if (licence.product !== product || licence.device !== deviceId) return null;
+  if (licence.expires && new Date(licence.expires) < new Date()) return null;
+  return licence; // after licence.refresh, activate again when online; keep working if offline
+}
+```
+
+Activating again on the same device refreshes the file without using a place; `POST /api/licences/deactivate` with the same body frees the place. A cancelled or replaced key stops at the next refresh, within 7 days. Never put the private key in an app.
+
+**Orders** take their price from the product, never from the request. Bank transfers are confirmed by staff. MTN and Airtel go through [pawaPay](https://docs.pawapay.io/v2) when `PAWAPAY_ENV` and `PAWAPAY_API_TOKEN` are set:
+
+1. `POST /api/orders` stores the order and asks pawaPay for a deposit (`POST /v2/deposits`) with an id we choose first, so a lost answer can be looked up. Each try is a row in `deposits`.
+2. The customer approves on their phone. The order page asks `GET /api/orders/:reference/payment` every 3 seconds; the server asks pawaPay (`GET /v2/deposits/:id`) at most every 4 seconds.
+3. pawaPay calls `/api/orders/pawapay/callback`. The body is not trusted: the server reads the deposit back with its own token.
+4. When pawaPay says `COMPLETED` for the exact amount in RWF, the order is confirmed in one transaction and the keys are emailed. Whichever of the callback and the page gets there first sends them; the other finds the order already paid. Any other amount leaves the deposit `IN_RECONCILIATION` for staff.
+
+**Testing pawaPay.** `pnpm test` uses a stand-in for pawaPay. `pnpm test:pawapay` uses the real sandbox and pawaPay's test numbers; it needs `PAWAPAY_ENV=sandbox` and a token from [the sandbox dashboard](https://dashboard.sandbox.pawapay.io), and refuses any other environment. The sandbox differs from pawaPay's documentation in two places, which the tests record: 250783456019 fails with `WALLET_LIMIT_REACHED`, and a malformed number is refused with `INVALID_PAYER_FORMAT`. To receive callbacks on your computer, run the API, run `pnpm tunnel:api`, and paste the printed URL into the sandbox dashboard under **Callback URLs → Deposits**. The address changes every run.
+
+When pawaPay adds a failure code, give it a message in `src/site/payment-failures.ts` in all four languages; customers otherwise see a general message.
+
 ## Rules that keep it safe
 
 - **Check input on the server.** The forms check email, phone and links first, with the same rules, but anyone can call the API directly.
 - **Answer before slow work with `background()`** from `src/services/background.ts`. A promise left on its own may never finish on Vercel.
 - **Keep shared state in PostgreSQL**, not in variables. Several copies of the server can run at once.
 - **Protect every admin route** with `requireAdmin`.
+- **Release nothing on a callback alone.** Read the result back from the provider, and check the amount.
 - **Escape text in emails** with `escapeHtml`.
 - **Anything that depends on the browser** (language names, saved settings, the date) waits for `useEffect`, because pages are written in advance.
 
